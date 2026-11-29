@@ -33,7 +33,7 @@
 })();
 </script>
 
-<link rel="stylesheet" href="style.css?v=29">
+<link rel="stylesheet" href="style.css?v=31">
 </head>
 <body>
 
@@ -119,8 +119,47 @@
   <img id="lbImg" alt="">
 </div>
 
-<script src="exercise-index.js?v=29"></script>
-<script src="body-paths.js?v=29"></script>
-<script src="app.js?v=29"></script>
+<script src="exercise-index.js?v=31"></script>
+<script src="body-paths.js?v=31"></script>
+<script src="app.js?v=31"></script>
+<script>
+/* 如果 9 秒还没画出 App（常见于旧 Service Worker 缓存了坏文件），
+   不让它一直停在「正在加载」：给一个强制更新按钮。
+   清的是网页缓存，不动 IndexedDB 里的训练记录。 */
+(function () {
+  setTimeout(function () {
+    var view = document.getElementById("view");
+    if (!view) return;
+    if (view.querySelector(".view-inner")) return;   /* App 已经画出来了 */
+    view.innerHTML =
+      '<div class="empty"><div class="t">加载失败</div>' +
+      '<div class="d">可能是旧缓存没有更新。点下面按钮强制更新；训练记录不会丢。</div>' +
+      '<button id="forceUpdate" style="margin-top:18px;height:46px;padding:0 22px;border-radius:12px;background:#C6F432;color:#111;font-size:15px;font-weight:700">强制更新并重载</button></div>';
+    var b = document.getElementById("forceUpdate");
+    if (!b) return;
+    b.onclick = function () {
+      b.disabled = true;
+      b.textContent = "正在清理…";
+      var done = function () {
+        location.replace(location.pathname + "?fresh=" + Date.now());
+      };
+      try {
+        var jobs = [];
+        if (navigator.serviceWorker) {
+          jobs.push(navigator.serviceWorker.getRegistrations().then(function (rs) {
+            return Promise.all(rs.map(function (r) { return r.unregister(); }));
+          }));
+        }
+        if (window.caches) {
+          jobs.push(caches.keys().then(function (ks) {
+            return Promise.all(ks.map(function (k) { return caches.delete(k); }));
+          }));
+        }
+        Promise.all(jobs).then(done, done);
+      } catch (e) { done(); }
+    };
+  }, 9000);
+})();
+</script>
 </body>
 </html>

@@ -492,6 +492,13 @@ function loadAll() {
     D.weight = r[2] || {};
     D.nutri = r[3] || {};
     D.settings = Object.assign({}, DEFAULT_SETTINGS, r[4] || {});
+    /* 老数据没有 tdeeAuto：用设置里的体重推断它是不是自动算的。
+       设置里的体重就是目标页填的那个，不会被每日体重覆盖。 */
+    if (typeof D.settings.tdeeAuto !== "boolean") {
+      var oldW = num(D.settings.bodyWeight) || 70;
+      D.settings.tdeeAuto = Math.abs(num(D.settings.tdee) - autoTdeeForWeight(oldW)) <= 30;
+      save("settings");
+    }
     D.photoMeta = r[5] || [];
     /* r[6] 为 null 才是「从没存过」→ 播种预置清单。
        你自己把它删光了会是 []，那种情况不再播种，免得删一个回来一个。 */
@@ -667,10 +674,46 @@ function dayMode(date) {
   }
   return "rest";
 }
-/* 当天摄入目标 = 每日总消耗 − 当天缺口 */
+/* 当天的体重：今天填了就用今天的；没填就用今天之前最近的一次；
+   一次都没填才退回设置里的体重。 */
+function weightForDate(date) {
+  var d = date || ds();
+  var w = D.weight || {};
+  var exact = num(w[d]);
+  if (exact > 0) return exact;
+  var best = null;
+  Object.keys(w).forEach(function (k) {
+    if (k <= d && num(w[k]) > 0 && (!best || k > best)) best = k;
+  });
+  if (best) return num(w[best]);
+  return num(D.settings && D.settings.bodyWeight) || 70;
+}
+function autoTdeeForWeight(weight) {
+  var s = D.settings || {};
+  var w = num(weight) || 70;
+  var h = num(s.bodyHeight) || 181;
+  var age = num(s.bodyAge) || 20;
+  var act = num(s.activity) || 1.55;
+  var bmr = 10 * w + 6.25 * h - 5 * age + (s.sex === "female" ? -161 : 5);
+  return bmr * act;
+}
+/* 高级里手动改过 TDEE 的，就按手动的；否则跟着体重自动算。
+   老数据没有 tdeeAuto 标记：跟按体重算出来的值差得不多就当自动。 */
+function tdeeAutoOn() {
+  var s = D.settings || {};
+  if (s.tdeeAuto === true) return true;
+  if (s.tdeeAuto === false) return false;
+  var auto = autoTdeeForWeight(num(s.bodyWeight) || 70);
+  return Math.abs(num(s.tdee) - auto) <= 30;
+}
+function tdeeForDate(date) {
+  if (!tdeeAutoOn()) return num(D.settings.tdee) || DEFAULT_SETTINGS.tdee;
+  return autoTdeeForWeight(weightForDate(date));
+}
+/* 当天摄入目标 = 每日总消耗（按体重自动算）− 当天缺口 */
 function kcalTargetFor(date) {
   var s = D.settings;
-  var t = num(s.tdee) - (dayMode(date) === "train" ? num(s.deficitTrain) : num(s.deficitRest));
+  var t = tdeeForDate(date) - (dayMode(date) === "train" ? num(s.deficitTrain) : num(s.deficitRest));
   return Math.round(Math.max(800, t));   /* 缺口填得比消耗还大时兜一下，别出现负数 */
 }
 /* 缺口为正显示「−300」，增肌负数显示「+400」 */
@@ -1733,7 +1776,7 @@ function viewDiet() {
   }
   h += '<div class="sec"><div class="sec-t">最近 7 天</div><div class="card">' + rows + "</div></div>";
 
-  h += '<div class="foot">蛋白目标 ' + tp + "g 是按你 " + fmt(num(st.bodyWeight) || 70, 1) + "kg 体重的 1.8 g/kg 算的（建议 1.6–2.2）。<br>热量目标 = 每日总消耗 − 当天缺口（增肌时缺口为负，等于多吃），都在「设置 → 目标」里改。</div>";
+  h += '<div class="foot">蛋白目标 ' + tp + "g 是按设置里 " + fmt(num(st.bodyWeight) || 70, 1) + "kg 体重的 1.8 g/kg 算的（建议 1.6–2.2）。<br>热量目标 = 每日总消耗（按身体页最近一次体重自动算）− 当天缺口（增肌时缺口为负，等于多吃）；目标参数在「设置 → 目标」里改。</div>";
   return h;
 }
 
@@ -4526,7 +4569,12 @@ function weightSheet() {
   h += '<div class="note">' + t.slice(5).replace("-", "月") + "日 · 建议固定在早上、空腹、上完厕所后称</div>";
   openSheet("记录体重", h, function () {
     var v = parseFloat($("#wIn").value);
-    if (!isNaN(v) && v > 20 && v < 300) { D.weight[t] = v; save("weight"); toast("已记录 " + fmt(v, 1) + " kg"); }
+    if (!isNaN(v) && v > 20 && v < 300) {
+      v = Math.round(v * 10) / 10;
+      D.weight[t] = v;
+      save("weight");
+      toast("已记录 " + fmt(v, 1) + " kg");
+    }
   }, "保存");
   setTimeout(function () { var e = $("#wIn"); if (e) e.focus(); }, 350);
 }
@@ -5102,13 +5150,14 @@ function delLog(date) {
 
 function settingsSheet() {
   var s = D.settings;
+  var tdeeToday = tdeeForDate(ds());
   var h = "";
   /* 目标单独一层：这里只留一行入口，点进去再改参数 */
   h += '<div class="sec"><div class="sec-t">目标</div><div class="card">';
   h += '<div class="row" data-act="openGoals">' +
     '<div class="rl"><div class="rt">训练与饮食目标</div>' +
-    '<div class="rs">蛋白 ' + s.proteinTarget + " g · 训练日 " + Math.round(s.tdee - s.deficitTrain) +
-    " kcal · 休息日 " + Math.round(s.tdee - s.deficitRest) + " kcal · 目标 " + fmt(s.weightTarget, 1) + " kg</div></div>" +
+    '<div class="rs">蛋白 ' + s.proteinTarget + " g · 训练日 " + Math.round(tdeeToday - s.deficitTrain) +
+    " kcal · 休息日 " + Math.round(tdeeToday - s.deficitRest) + " kcal · 目标 " + fmt(s.weightTarget, 1) + " kg</div></div>" +
     '<span class="chev">›</span></div>';
   h += "</div></div>";
 
@@ -5324,6 +5373,7 @@ function goalSheet() {
       '<button data-gsex="female" class="' + (sex === "female" ? "on" : "") + '">女</button></div></div>';
     h += fld("身高", "goalH", b.h, "1", "cm");
     h += fld("体重", "goalW", b.w, "0.1", "kg");
+    h += '<div class="rs" style="padding:0 var(--gap) 10px;font-size:11px;color:var(--tx3);line-height:1.5">这里是目标设置用的体重，不跟身体页每日体重联动；饮食页的每日消耗会按最近一次体重自动算。</div>';
     h += fld("年龄", "goalAge", b.age, "1", "岁");
     h += '<div class="fld"><label for="goalAct">日常活动量</label><select id="goalAct">' +
       ACTIVITIES.map(function (a) {
@@ -5389,6 +5439,7 @@ function goalSheet() {
     s.phase = phase;
     s.phaseAdjust = phase === "maintain" ? 0 : Math.round(intensity);
     s.weightTarget = Math.round(b.targetW * 10) / 10;
+    s.tdeeAuto = !adv;          /* 没开高级 = 以后按每天体重自动算 */
     s.tdee = clamp(tdee, 800, 8000);
     s.deficitTrain = clamp(dt, -2000, 2000);
     s.deficitRest = clamp(dr, -2000, 2000);

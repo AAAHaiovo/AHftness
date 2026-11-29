@@ -1,13 +1,14 @@
 /* Service Worker —— 让 App 离线也能用
-   策略：安装时把静态文件全部缓存；之后优先走缓存，后台悄悄更新。 */
-var CACHE = "fitness-v29";
+   策略：安装时把静态文件全部缓存；页面导航网络优先（更新更不容易卡），
+   带版本号的静态文件缓存优先（离线仍能开）。 */
+var CACHE = "fitness-v31";
 var ASSETS = [
   "./",
   "./index.html",
-  "./style.css?v=29",
-  "./app.js?v=29",
-  "./exercise-index.js?v=29",
-  "./body-paths.js?v=29",
+  "./style.css?v=31",
+  "./app.js?v=31",
+  "./exercise-index.js?v=31",
+  "./body-paths.js?v=31",
   "./manifest.webmanifest",
   "./icons/icon-180.png",
   "./icons/icon-192.png",
@@ -40,7 +41,15 @@ self.addEventListener("install", function (e) {
     caches.open(CACHE).then(function (c) {
       return Promise.all(ASSETS.map(function (u) {
         return c.add(new Request(u, { cache: "reload" })).catch(function () {});
-      }));
+      })).then(function () {
+        /* App 壳是必须的。只要有一个没缓存成功，就不要激活新 SW、
+           也不要删旧缓存 —— 否则断网/弱网时可能只剩一个空壳。 */
+        var critical = ["./", "./index.html", "./style.css?v=31", "./app.js?v=31",
+          "./exercise-index.js?v=31", "./body-paths.js?v=31"];
+        return Promise.all(critical.map(function (u) { return c.match(u); })).then(function (hits) {
+          for (var i = 0; i < hits.length; i++) if (!hits[i]) throw new Error("critical cache missing");
+        });
+      });
     }).then(function () { return self.skipWaiting(); })
   );
 });
@@ -62,6 +71,26 @@ self.addEventListener("fetch", function (e) {
   /* 以前这里有一条给 AI 大文件（tf.min.js + weights.bin，共 17.7MB）专用的分支。
      拍照识别已经去掉了，那两个文件不再用，分支一并删掉。
      （GitHub 上要是还留着它们，也不会再被下载。） */
+
+  /* 页面本身（导航）走「网络优先」：有网时永远拿最新 index.html，
+     断网再退回缓存。避免旧缓存把整个 App 卡在“正在加载”。
+     带版本号的 app.js / style.css 仍然缓存优先，离线也能开。 */
+  if (req.mode === "navigate") {
+    e.respondWith(
+      fetch(req).then(function (res) {
+        if (res && res.ok && res.type === "basic") {
+          var copy = res.clone();
+          caches.open(CACHE).then(function (c) { c.put(req, copy); });
+        }
+        return res;
+      }).catch(function () {
+        return caches.match(req).then(function (hit) {
+          return hit || caches.match("./index.html");
+        });
+      })
+    );
+    return;
+  }
 
   e.respondWith(
     caches.match(req).then(function (hit) {
