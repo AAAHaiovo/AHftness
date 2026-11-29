@@ -260,28 +260,35 @@ function warmDesc(name) {
 }
 function openWarmDetail(name) {
   var wd = warmInfo(name);
+  var hasDetail = !!wd;
+  if (!wd) wd = { body: false };
   var desc = warmDesc(name);
   var h = "";
-  if (!wd) {
-    h += '<div class="card"><div class="card-pad"><div style="font-size:22px;font-weight:700;letter-spacing:-.5px">' + esc(name) + "</div>" +
-      (desc ? '<div style="font-size:14px;color:var(--tx2);margin-top:4px">' + esc(desc) + "</div>" : "") +
-      '</div></div><div class="note">这个热身项还没有内置的详细步骤；你可以在「编辑热身」里改名字和说明。</div>';
-    openSheet("热身详情", h, null, "关闭");
-    return;
-  }
   h += '<div class="card"><div class="card-pad warm-head"><h2>' + esc(name) + "</h2>" +
     (desc ? '<div class="sub">' + esc(desc) + "</div>" : "") +
     (wd.tags && wd.tags.length ? '<div class="ex-tags">' + wd.tags.map(function (t, i) {
       return '<span class="ex-tag' + (i === 0 ? " on" : "") + '">' + esc(t) + "</span>";
     }).join("") + "</div>" : "") +
     "</div></div>";
+  if (!hasDetail) h += '<div class="note">这个热身还没有内置的肌肉 / 功能性说明；演示可以手动加。</div>';
 
-  if (wd.gif) {
+  var gif = warmGifInfo(name, wd);
+  if (gif) {
     h += '<div class="ex-demo">' +
-      '<div class="ex-demo-tile"><img src="ex-gifs/' + wd.gif + '.gif" alt="' + esc(name) + ' 演示" loading="lazy"></div>' +
+      '<div class="ex-demo-tile">' +
+        (gif.local
+          ? '<img id="exGifImg" src="' + gif.local + '" alt="' + esc(name) + ' 演示" loading="lazy">'
+          : '<div class="ex-demo-loading" id="exGifLoading">正在加载演示…</div><img id="exGifImg" alt="' + esc(name) + ' 演示" hidden>') +
+      '</div>' +
       '<span class="ex-demo-badge">3D 动画演示</span><span class="ex-demo-loop">循环</span>' +
       '<div class="ex-demo-cap"><span>红色 = 本次主要发力肌群</span><span>© Gym visual</span></div></div>';
     if (wd.demoNote) h += '<div class="note" style="margin-top:10px">' + esc(wd.demoNote) + "</div>";
+    if (gif.manual) {
+      h += '<div class="ex-demo-tools"><button data-warmgifchange="1">更换演示</button><button data-warmgifremove="1">移除</button></div>';
+    }
+  } else {
+    h += '<div class="sec" style="margin-top:14px"><div class="note">这个热身还没有演示；需要的话可以手动选一个完全对应的，先看预览、确认后才加上。</div>' +
+      '<div class="pad" style="margin-top:8px"><button class="btn sec sm" data-warmaddgif="1">添加演示动作</button></div></div>';
   }
 
   if (wd.body !== false) {
@@ -295,6 +302,13 @@ function openWarmDetail(name) {
       '</div></div>';
   }
 
+  /* 功能性放在步骤前面：先知道“练它有什么用”，再看怎么动 */
+  if (wd.rehab && wd.rehab.length) {
+    h += '<div class="sec" style="margin-top:16px"><div class="ex-rehab">' +
+      '<div class="ex-rehab-h"><span class="ex-rehab-badge">功能性 / 适用</span><b>可以改善</b></div><ul>' +
+      wd.rehab.map(function (x) { return "<li>" + esc(x) + "</li>"; }).join("") + '</ul></div></div>';
+  }
+
   if (wd.steps && wd.steps.length) {
     h += '<div class="sec" style="margin-top:16px"><div class="sec-t">动作步骤</div>' +
       '<div class="card steps-card">' +
@@ -304,15 +318,24 @@ function openWarmDetail(name) {
       '<div class="steps-foot">热身 / 拉伸动作慢一点，有疼痛就停。</div></div></div>';
   }
 
-  if (wd.rehab && wd.rehab.length) {
-    h += '<div class="sec" style="margin-top:16px"><div class="ex-rehab">' +
-      '<div class="ex-rehab-h"><span class="ex-rehab-badge">功能性 / 适用</span><b>可以改善</b></div><ul>' +
-      wd.rehab.map(function (x) { return "<li>" + esc(x) + "</li>"; }).join("") + '</ul></div></div>';
-  }
-
-  h += '<div class="ex-source">' + (wd.gif ? "动作演示 © Gym visual · 数据集 hasaneyldrm/exercises-dataset；" : "") +
-    "部位示意图来自 react-native-body-highlighter（MIT）。<br>肌肉与功能性按运动解剖 / 康复与体能资料（Physiopedia、ACE、JOSPT、Mount Sinai 等）整理。</div>";
+  h += '<div class="ex-source">' + (gif ? "动作演示 © Gym visual · 数据集 hasaneyldrm/exercises-dataset；" : "") +
+    (hasDetail
+      ? "部位示意图来自 react-native-body-highlighter（MIT）。<br>肌肉与功能性按运动解剖 / 康复与体能资料（Physiopedia、ACE、JOSPT、Mount Sinai 等）整理。"
+      : "这个热身项目前只有名称和说明。") + "</div>";
   openSheet("热身详情", h, null, "关闭");
+  if (gif && gif.remote) loadRemoteGif(gif.id, gif.file);
+  if (!gif || gif.manual) {
+    $("#sheetBody").onclick = function (e) {
+      if (e.target.closest("[data-warmaddgif]") || e.target.closest("[data-warmgifchange]")) {
+        openWarmGifPicker(name); return;
+      }
+      if (e.target.closest("[data-warmgifremove]")) {
+        if (D.plan.warmGifs) delete D.plan.warmGifs[name];
+        save("plan");
+        openWarmDetail(name);
+      }
+    };
+  }
 }
 
 var MUSCLES = ["胸", "背", "肩", "三头", "二头", "腿", "臀", "核心"];
@@ -1204,25 +1227,19 @@ function viewTrain() {
     h += '<div class="sec"><div class="sec-t">热身 <span class="r" data-act="togWarm" id="warmTog">' + (U.warmOpen ? "收起" : "展开") + '</span></div>';
     h += '<div class="card" id="warmCard"' + (U.warmOpen ? "" : " hidden") + '>' +
       (wItems.length ? wItems.map(function (w) { return warmRowHTML(w); }).join("") : '<div class="row"><div class="rl"><div class="rs">这一组还没有热身动作</div></div></div>') +
-      '<div class="row" data-act="addWarmFromTrain" data-k="' + esc(day.id) + '"><div class="rl"><div class="rt" style="font-size:15px;color:var(--blue)">＋ 添加热身动作</div></div><span class="chev">›</span></div>' +
       "</div></div>";
     var wAfter = warmArr("after");
-    h += '<div class="sec"><div class="sec-t">训练后拉伸 <span class="r" data-act="togWarm2" id="warmTog2">' + (U.warmAfterOpen ? "收起" : "展开") + '</span></div>';
-    h += '<div class="card" id="warmCard2"' + (U.warmAfterOpen ? "" : " hidden") + '>' +
-      (wAfter.length ? wAfter.map(function (w) { return warmRowHTML(w); }).join("") : '<div class="row"><div class="rl"><div class="rs">还没有拉伸动作</div></div></div>') +
-      '<div class="row" data-act="addWarmFromTrain" data-k="after"><div class="rl"><div class="rt" style="font-size:15px;color:var(--blue)">＋ 添加拉伸动作</div></div><span class="chev">›</span></div>' +
-      "</div></div>";
+    if (wAfter.length) {
+      h += '<div class="sec"><div class="sec-t">训练后拉伸 <span class="r" data-act="togWarm2" id="warmTog2">' + (U.warmAfterOpen ? "收起" : "展开") + '</span></div>';
+      h += '<div class="card" id="warmCard2"' + (U.warmAfterOpen ? "" : " hidden") + '>' +
+        wAfter.map(function (w) { return warmRowHTML(w); }).join("") + "</div></div>";
+    }
   } else {
     h += '<div class="sec"><div class="sec-t">热身 <span class="r">已跳过</span></div></div>';
   }
 
   h += '<div class="sec" id="trainListWrap"><div class="sec-t">今日动作</div>';
   if (day.hint) h += '<div class="note" style="padding-bottom:8px">' + rich(day.hint) + "</div>";
-  if (!day.ex.length) {
-    h += '<div class="card"><div class="row" data-act="addTodayEx" data-day="' + esc(day.id) + '">' +
-      '<div class="rl"><div class="rt" style="font-size:15px;color:var(--blue)">＋ 添加动作</div>' +
-      '<div class="rs">今天还没有动作，先加一个再开始</div></div><span class="chev">›</span></div></div>';
-  }
 
   if (!isToday) {
     h += '<div class="train-list">';
@@ -1875,11 +1892,6 @@ function viewPlan() {
         '<span class="chev">›</span></div>';
     });
     h += "</div></div>";
-    if (!d.ex.length) {
-      h += '<div class="card" style="margin-top:10px"><div class="row" data-act="addPlanEx" data-day="' + esc(d.id) + '">' +
-        '<div class="rl"><div class="rt" style="font-size:15px;color:var(--blue)">＋ 添加动作</div>' +
-        '<div class="rs">这一天还没有动作</div></div><span class="chev">›</span></div></div>';
-    }
   }
 
   h += '<div class="sec"><div class="sec-t">热身与拉伸</div><div class="card">' +
@@ -2019,16 +2031,6 @@ document.addEventListener("click", function (e) {
       $("#warmCard2").hidden = !U.warmAfterOpen;
       $("#warmTog2").textContent = U.warmAfterOpen ? "收起" : "展开";
       syncViewScroll();
-      break;
-    case "addWarmFromTrain":
-      U.warmKey = t.getAttribute("data-k") || "common";
-      warmEditorSheet();
-      break;
-    case "addTodayEx":
-      exEditorSheet(null, t.getAttribute("data-day") || todayDayId(), true);
-      break;
-    case "addPlanEx":
-      exEditorSheet(null, t.getAttribute("data-day"), true);
       break;
     case "start":
       ensureLog(ds(), todayDayId()); U.pickedDay = null; save("logs"); render();
@@ -3727,6 +3729,31 @@ function warmInfo(name) {
   for (k in ext) if (Object.prototype.hasOwnProperty.call(ext, k)) out[k] = ext[k];
   return out;
 }
+/* 热身 / 拉伸的演示：先看有没有自己手动选的，再退回内置的完全匹配演示。 */
+function warmGifInfo(name, wd) {
+  var manual = D.plan.warmGifs && D.plan.warmGifs[name];
+  if (manual && manual.gifId) {
+    return {
+      id: manual.gifId,
+      file: manual.gifFile,
+      local: LOCAL_GIF_IDS[manual.gifId] ? "ex-gifs/" + manual.gifId + ".gif" : "",
+      remote: !LOCAL_GIF_IDS[manual.gifId],
+      manual: true
+    };
+  }
+  if (wd && wd.gif) return { id: wd.gif, local: "ex-gifs/" + wd.gif + ".gif", manual: false };
+  return null;
+}
+function openWarmGifPicker(name) {
+  var key = "warm:" + name;
+  var pseudo = { id: key, n: name };
+  openExPicker(key, pseudo, null, function (rec) {
+    if (!D.plan.warmGifs) D.plan.warmGifs = {};
+    D.plan.warmGifs[name] = { gifId: rec.i, gifFile: rec.g, gifName: rec.n };
+    save("plan");
+    openWarmDetail(name);
+  });
+}
 
 function bodyMapSVG(view, primary, secondary) {
   var data = view === "back" ? window.BODY_BACK : window.BODY_FRONT;
@@ -3872,7 +3899,7 @@ function applyExGif(eid, id, exObj) {
 }
 /* 先看预览，点「使用这个演示」才真的替换。
    backFn 用来退回上一层（动作详情 / 动作库），并保留搜索条件。 */
-function openGifPreview(eid, ex, rec, backFn) {
+function openGifPreview(eid, ex, rec, backFn, onConfirm) {
   if (!rec) return;
   var local = LOCAL_GIF_IDS[rec.i] ? "ex-gifs/" + rec.i + ".gif" : "";
   var h = '<div class="gif-preview">' +
@@ -3902,7 +3929,10 @@ function openGifPreview(eid, ex, rec, backFn) {
   $("#sheetBody").onclick = function (e) {
     if (e.target.closest("[data-gifback]")) { backFn(); return; }
     var c = e.target.closest("[data-gifconfirm]");
-    if (c) applyExGif(eid, c.getAttribute("data-gifconfirm"), ex);
+    if (c) {
+      if (onConfirm) onConfirm(rec);
+      else applyExGif(eid, c.getAttribute("data-gifconfirm"), ex);
+    }
   };
 }
 function fetchDatasetGif(file) {
@@ -3952,7 +3982,7 @@ function loadRemoteGif(id, file) {
     if (loading) loading.textContent = "演示加载失败，先看部位图和步骤";
   });
 }
-function openExPicker(eid, exObj, saved) {
+function openExPicker(eid, exObj, saved, onConfirm) {
   var ex = exObj || findEx(eid); if (!ex) return;
   if (!window.EX_INDEX || !window.EX_INDEX.length) {
     toast("动作库索引没加载，检查 exercise-index.js");
@@ -4028,8 +4058,8 @@ function openExPicker(eid, exObj, saved) {
       scroll: $("#sheetBody").scrollTop
     };
     openGifPreview(eid, ex, rec, function () {
-      openExPicker(eid, ex, backState);
-    });
+      openExPicker(eid, ex, backState, onConfirm);
+    }, onConfirm);
   };
   if (st.scroll) setTimeout(function () {
     var sb = $("#sheetBody"); if (sb) sb.scrollTop = st.scroll;
@@ -4048,9 +4078,10 @@ function exInfoSheet(eid, exObj) {
   if (ex.b) h += '<div style="font-size:13px;color:var(--tx2);margin-top:8px">呼吸：' + esc(ex.b) + "</div>";
   h += "</div></div>";
 
-  /* A：动作演示（完全匹配的默认动作 + 自定义动作自己选的演示） */
+  /* A：动作演示（完全匹配的默认动作 + 自己选的演示） */
   var gifInfo = gifInfoFor(ex);
   var isCustom = !EX_BODY[eid];
+  var manualGif = !!ex.gifId;   /* 自己手动选过的演示（默认动作也允许） */
   if (gifInfo) {
     h += '<div class="ex-demo">' +
       '<div class="ex-demo-tile">' +
@@ -4060,7 +4091,7 @@ function exInfoSheet(eid, exObj) {
       '</div>' +
       '<span class="ex-demo-badge">3D 动画演示</span><span class="ex-demo-loop">循环</span>' +
       '<div class="ex-demo-cap"><span>红色 = 本次主要发力肌群</span><span>© Gym visual</span></div></div>';
-    if (isCustom) {
+    if (isCustom || manualGif) {
       h += '<div class="ex-demo-tools"><button data-gifchange="1">更换演示</button><button data-gifremove="1">移除</button></div>';
     }
   } else if (isCustom) {
@@ -4080,7 +4111,8 @@ function exInfoSheet(eid, exObj) {
       '<div class="ex-suggest-note">只选完全对应的动作；选中的 GIF 会缓存在本机，不选也能用下面的部位图。</div>' +
       '</div></div>';
   } else {
-    h += '<div class="note" style="margin-top:14px">数据集里没有完全对应的演示，这个动作不硬加 GIF；下面用部位图和文字步骤。</div>';
+    h += '<div class="note" style="margin-top:14px">数据集里没有完全对应的演示；需要的话可以手动选一个，先看预览、确认后才加上。</div>' +
+      '<div class="pad" style="margin-top:10px"><button class="btn sec sm" data-pickopen="' + eid + '">添加演示动作</button></div>';
   }
 
   /* B：部位图（所有动作都有） */
@@ -4160,7 +4192,7 @@ function exInfoSheet(eid, exObj) {
   }
   openSheet("动作详情", h, null, "关闭");
   if (gifInfo && gifInfo.remote) loadRemoteGif(gifInfo.id, gifInfo.file);
-  if (isCustom) {
+  if (isCustom || manualGif || !gifInfo) {
     $("#sheetBody").onclick = function (e) {
       var u = e.target.closest("[data-usesug]");
       if (u) {
@@ -4306,7 +4338,7 @@ function dayEditorHTML(day) {
   return h;
 }
 
-function exEditorSheet(eid, dayId, fromTrain) {
+function exEditorSheet(eid, dayId) {
   var ex = eid ? findEx(eid) : null;
   var isNew = !ex;
   if (isNew) ex = EX("e" + Date.now().toString(36) + Math.floor(Math.random() * 1e3).toString(36), "", "胸", 3, "8–12", "", "", 90);
@@ -4355,7 +4387,7 @@ function exEditorSheet(eid, dayId, fromTrain) {
       if (d) d.ex.push(ex);
     }
     save("plan");
-    if (dayId && !fromTrain) {   /* 从某一天的编辑里进来的，存完回到那一天 */
+    if (dayId) {   /* 从某一天的编辑里进来的，存完回到那一天 */
       toast(relinked ? "已恢复「" + ex.n + "」和原来的记录" : (isNew ? "已添加「" + ex.n + "」" : "已保存"));
       dayEditorSheet(dayId);
       return "keep";
