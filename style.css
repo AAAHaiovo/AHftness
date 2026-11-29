@@ -998,31 +998,53 @@ html[data-theme="dark"] .rest-bar{box-shadow:0 8px 30px rgba(0,0,0,.6), 0 0 0 .5
   gap:8px; padding:0 var(--gap);
 }
 .food{
-  display:block; width:100%; border:0; cursor:pointer;
+  display:flex; flex-direction:column; align-items:center; justify-content:center;
+  width:100%; height:56px; min-height:56px; border:0; cursor:pointer;
   background:var(--card); color:var(--tx); box-shadow:var(--sh-1);
-  border-radius:13px; padding:10px 8px; min-height:50px;
-  font:inherit; font-size:14px; line-height:1.25; text-align:center;
-  white-space:nowrap; overflow:hidden; text-overflow:ellipsis;
+  border-radius:13px; padding:6px 7px; text-align:center;
+  font:inherit; font-size:14px; line-height:1.25; overflow:hidden;
 }
 .food:active{transform:scale(.96)}
+/* 名字最多两行；字号略收一点，按钮外框尺寸不变，长名字不再只剩前几个字 */
+.food-n{
+  display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical;
+  width:100%; overflow:hidden; word-break:break-word;
+  font-size:12px; line-height:1.15; text-align:center;
+}
 .food s{
-  display:block; margin-top:3px; text-decoration:none;
-  font-size:11.5px; color:var(--tx3); font-variant-numeric:tabular-nums;
+  display:block; margin-top:2px; text-decoration:none;
+  font-size:10px; color:var(--tx3); font-variant-numeric:tabular-nums;
 }
 .food.on{background:var(--blue-t); color:var(--blue); box-shadow:inset 0 0 0 1.5px var(--blue)}
 .food.on s{color:var(--blue)}
 
-/* 「管理常吃」模式：每个 chip 右上角挂个红叉，点进去能改数字 / 删掉。
-   .food 是 overflow:hidden，叉只能放在框里，挂到角上会被裁掉。
-   padding-right 是留给叉的位置，免得菜名钻到它底下。 */
-.food.mg{position:relative; padding-right:16px}
-.food-x{
-  position:absolute; top:3px; right:3px;
-  width:14px; height:14px; border-radius:50%;
-  background:var(--red); color:#fff;
-  font-size:9px; font-style:normal; font-weight:700;
-  line-height:14px; text-align:center; letter-spacing:0;
+/* 「管理常吃」模式：不挂红叉，改用浅色虚线框 + 小铅笔；
+   点进去再改数字 / 删掉，视觉上更安静。 */
+.food.mg{position:relative; padding-right:17px; outline:1px dashed rgba(120,120,128,.55); outline-offset:-2px}
+.food-edit{
+  position:absolute; top:4px; right:4px; width:15px; height:15px; border-radius:50%;
+  background:var(--blue-t); color:var(--blue);
+  display:grid; place-items:center;
 }
+.food-edit svg{width:9px; height:9px; display:block}
+
+/* 「全部食物」固定窗口：只在这个框里上下滑，页面其他地方不动 */
+.all-foods-window{
+  height:min(300px, 42vh);
+  overflow-y:auto; -webkit-overflow-scrolling:touch;
+  overscroll-behavior:contain; scrollbar-width:none;
+  margin:0 var(--gap); padding:10px;
+  border-radius:16px;
+  background:rgba(120,120,128,.07);
+  box-shadow:inset 0 0 0 1px var(--line);
+}
+.all-foods-window::-webkit-scrollbar{display:none}
+.all-foods-window .food-grid{padding:0}
+.food-cat-h{
+  font-size:11px; color:var(--tx3); font-weight:700; letter-spacing:.02em;
+  padding:12px 2px 7px;
+}
+.food-cat-h:first-child{padding-top:0}
 
 .cat-t{
   font-size:12.5px; color:var(--tx3); font-weight:600;
@@ -1074,6 +1096,201 @@ html[data-theme="dark"] .rest-bar{box-shadow:0 8px 30px rgba(0,0,0,.6), 0 0 0 .5
   font-size:12.5px; color:var(--tx3); line-height:1.6;
 }
 .food-empty b{display:block; color:var(--tx2); font-size:13.5px; margin-bottom:2px}
+
+/* 管理模式小横幅 */
+.manage-bar{
+  display:flex; align-items:center; gap:9px;
+  margin:0 var(--gap) 10px; padding:9px 10px 9px 12px;
+  border-radius:12px; background:var(--blue-t); color:var(--blue);
+  font-size:12.5px; font-weight:500; line-height:1.4;
+}
+.manage-bar .mb-ic{
+  flex:none; width:24px; height:24px; border-radius:8px;
+  background:rgba(10,132,255,.16); display:grid; place-items:center;
+}
+.manage-bar .mb-ic svg{width:13px; height:13px; display:block}
+.manage-bar > span:not(.mb-ic){flex:1; min-width:0}
+.manage-bar button{
+  flex:none; height:28px; padding:0 12px; border-radius:9px;
+  background:var(--blue); color:#fff; font-size:12px; font-weight:700;
+}
+.manage-bar button:active{transform:scale(.96)}
+
+/* 编辑食物页底部的删除行 */
+.row.del-row{padding:12px 16px}
+.del-ic{
+  flex:none; width:34px; height:34px; border-radius:10px;
+  background:var(--red-t); color:var(--red);
+  display:grid; place-items:center;
+}
+.del-ic svg{width:18px; height:18px; display:block}
+.row.del-row .rt{color:var(--red); font-size:15px; font-weight:600}
+.row.del-row.armed{background:var(--red-t)}
+.row.del-row.armed .rt{font-weight:700}
+
+/* ============================================================
+   动作详情：A 动作演示 GIF + B 锻炼部位图 + 康复说明
+   ============================================================ */
+.ex-demo{
+  position:relative; margin:14px var(--gap) 0; border-radius:20px; overflow:hidden;
+  background:#F2F2F7;
+}
+.ex-demo-tile{
+  height:220px; display:grid; place-items:center;
+  background:radial-gradient(circle at 50% 42%, #FFFFFF 0%, #F4F4F7 45%, #E6E6EB 100%);
+}
+.ex-demo-tile img{width:180px; height:180px; display:block; object-fit:contain}
+.ex-demo-badge{
+  position:absolute; left:12px; top:12px;
+  display:inline-flex; align-items:center; gap:5px;
+  height:24px; padding:0 9px; border-radius:999px;
+  background:#121214; color:#fff; font-size:10.5px; font-weight:700;
+}
+.ex-demo-badge::before{
+  content:""; width:6px; height:6px; border-radius:2px;
+  background:var(--accent); transform:rotate(45deg);
+}
+.ex-demo-loop{
+  position:absolute; right:12px; top:12px;
+  height:24px; padding:0 9px; border-radius:999px;
+  background:rgba(255,255,255,.78); color:#3A3A3C;
+  font-size:10.5px; font-weight:650;
+  display:inline-flex; align-items:center; gap:4px;
+}
+.ex-demo-loop::before{content:""; width:5px; height:5px; border-radius:50%; background:#2FB45B}
+.ex-demo-cap{
+  position:absolute; left:0; right:0; bottom:0; padding:8px 12px;
+  display:flex; justify-content:space-between; gap:8px;
+  font-size:10px; color:#6E6E73;
+  background:linear-gradient(transparent, rgba(0,0,0,.05));
+}
+
+.ex-muscle{
+  display:flex; align-items:center; gap:12px;
+  margin:0 var(--gap); padding:12px 12px 12px 8px;
+  background:var(--card); border-radius:var(--r); box-shadow:var(--sh-1);
+}
+.ex-body-map{
+  flex:none; width:112px; border-radius:14px; background:var(--card2);
+  display:grid; place-items:center; padding:7px 0;
+}
+.ex-body-map .bm-svg{width:100px; height:168px; display:block}
+.bm-base path{fill:#C9C9CF; stroke:var(--card2); stroke-width:1.1}
+.bm-p{fill:#FF6B5A; stroke:#FF6B5A; stroke-width:1.1; filter:drop-shadow(0 0 4px rgba(255,107,90,.35))}
+.bm-s{fill:#FFB020; stroke:#FFB020; stroke-width:1.1; opacity:.9}
+.ex-muscle-info{flex:1; min-width:0}
+.em-row{display:flex; gap:8px; align-items:flex-start; padding:3px 0}
+.em-dot{flex:none; width:7px; height:7px; border-radius:50%; margin-top:5px}
+.em-dot.p{background:var(--red)}
+.em-dot.s{background:var(--orange)}
+.em-row small{
+  display:block; font-size:10px; font-weight:700;
+  letter-spacing:.06em; color:var(--tx3); text-transform:uppercase;
+}
+.em-row b{display:block; font-size:14px; font-weight:650; color:var(--tx); line-height:1.4; margin-top:1px}
+.em-note{font-size:10px; color:var(--tx3); margin-top:8px; padding-top:7px; border-top:.5px solid var(--line)}
+html[data-theme="dark"] .ex-muscle{background:#2C2C2E}
+html[data-theme="dark"] .ex-body-map{background:#1C1C1E}
+html[data-theme="dark"] .bm-base path{fill:#3A3A3C; stroke:#2C2C2E}
+
+.ex-rehab{
+  margin:0 var(--gap); padding:14px 16px 12px; border-radius:16px;
+  background:linear-gradient(155deg, rgba(255,69,58,.10), rgba(255,159,10,.04));
+  box-shadow:inset 0 0 0 .5px rgba(255,69,58,.24);
+}
+.ex-rehab-h{display:flex; align-items:center; gap:8px; flex-wrap:wrap}
+.ex-rehab-badge{
+  display:inline-flex; align-items:center; height:23px; padding:0 8px;
+  border-radius:999px; background:var(--red-t); color:var(--red);
+  font-size:10px; font-weight:750; letter-spacing:.03em;
+}
+.ex-rehab-h b{font-size:14px; font-weight:700; color:var(--tx)}
+.ex-rehab ul{margin:9px 0 0; padding:0; list-style:none; display:grid; gap:6px}
+.ex-rehab li{display:flex; gap:7px; font-size:12.5px; line-height:1.55; color:var(--tx2)}
+.ex-rehab li::before{content:"＋"; flex:none; color:var(--orange); font-weight:700; font-size:11px; line-height:1.7}
+
+.ex-source{padding:12px 16px 2px; font-size:10px; line-height:1.6; color:var(--tx3)}
+
+.ex-demo-loading{font-size:12px; color:#6E6E73; animation:ex-loading 1.2s ease-in-out infinite}
+@keyframes ex-loading{0%,100%{opacity:.45}50%{opacity:1}}
+.ex-demo-tools{display:flex; justify-content:flex-end; gap:8px; margin:8px var(--gap) 0}
+.ex-demo-tools button{
+  height:30px; padding:0 11px; border-radius:9px;
+  background:var(--card); color:var(--tx2);
+  font-size:12px; font-weight:600; box-shadow:inset 0 0 0 .5px var(--line);
+}
+.ex-demo-tools button:active{transform:scale(.96)}
+.ex-demo-tools [data-gifremove]{color:var(--red)}
+html[data-theme="dark"] .ex-demo-tools button{background:#2C2C2E}
+
+/* 自定义动作：自动建议 / 动作库选择 */
+.ex-suggest{
+  margin:0 var(--gap); padding:14px 14px 13px; border-radius:16px;
+  background:var(--card); box-shadow:var(--sh-1);
+}
+html[data-theme="dark"] .ex-suggest{background:#2C2C2E}
+.ex-suggest-h{font-size:15px; font-weight:700; color:var(--tx)}
+.ex-suggest-sub{font-size:11.5px; color:var(--tx3); margin-top:3px; line-height:1.5}
+.ex-suggest-row{
+  display:flex; align-items:center; gap:10px; width:100%;
+  padding:11px 0; text-align:left;
+}
+.ex-suggest-row + .ex-suggest-row{border-top:.5px solid var(--line)}
+.ex-suggest-row:active{opacity:.6}
+.ex-suggest-tag{
+  flex:none; min-width:30px; height:22px; padding:0 6px; border-radius:7px;
+  background:var(--blue-t); color:var(--blue);
+  font-size:10.5px; font-weight:700;
+  display:inline-flex; align-items:center; justify-content:center;
+}
+.ex-suggest-main{flex:1; min-width:0}
+.ex-suggest-main b{display:block; font-size:14px; font-weight:650; color:var(--tx); line-height:1.35}
+.ex-suggest-main s{display:block; text-decoration:none; font-size:11.5px; color:var(--tx2); margin-top:2px}
+.ex-suggest-row .chev{color:var(--tx3); flex:none}
+.ex-suggest .btn{margin-top:10px}
+.ex-suggest-note{font-size:10.5px; color:var(--tx3); line-height:1.5; margin-top:8px}
+
+.ex-pick-search{
+  position:sticky; top:0; z-index:3;
+  padding:2px var(--gap) 10px; background:var(--sheet-bg);
+}
+.ex-pick-search input{
+  width:100%; height:40px; padding:0 12px;
+  border:0; border-radius:11px; outline:none;
+  background:var(--field-bg); color:var(--tx);
+  font-size:14.5px; box-shadow:inset 0 0 0 1px var(--field-line);
+}
+.ex-pick-parts{
+  display:flex; gap:6px; overflow-x:auto; scrollbar-width:none;
+  padding:0 var(--gap) 8px;
+}
+.ex-pick-parts::-webkit-scrollbar{display:none}
+.ex-part{
+  flex:none; height:30px; padding:0 11px; border-radius:999px;
+  background:var(--card3); color:var(--tx2);
+  font-size:12px; font-weight:600;
+}
+.ex-part.on{background:var(--tx); color:var(--card)}
+.ex-pick-eq{margin:0 var(--gap)}
+.ex-pick-eq label{font-size:13px}
+.ex-pick-hint{padding:8px var(--gap) 4px; font-size:11.5px; color:var(--tx3); line-height:1.5}
+.ex-pick-list{padding:0 var(--gap) 6px}
+.ex-pick-row{
+  display:flex; align-items:center; gap:10px; width:100%;
+  padding:11px 2px; text-align:left; border-top:.5px solid var(--line);
+}
+.ex-pick-row:active{background:var(--line2)}
+.ex-pick-tag{
+  flex:none; min-width:30px; height:22px; padding:0 6px; border-radius:7px;
+  background:var(--blue-t); color:var(--blue);
+  font-size:10.5px; font-weight:700;
+  display:inline-flex; align-items:center; justify-content:center;
+}
+.ex-pick-main{flex:1; min-width:0}
+.ex-pick-main b{display:block; font-size:14px; font-weight:650; color:var(--tx); line-height:1.35}
+.ex-pick-main s{display:block; text-decoration:none; font-size:11.5px; color:var(--tx2); margin-top:2px}
+.ex-pick-row .chev{color:var(--tx3); flex:none}
+.ex-pick-note{padding:10px var(--gap) 18px; font-size:10.5px; line-height:1.6; color:var(--tx3)}
 .sec-t .sec-sub{font-weight:400; color:var(--tx3); font-size:11.5px; margin-left:5px}
 
 /* 分类胶囊：一次只显示一类，避免把整屏铺满 */
@@ -1121,11 +1338,6 @@ html[data-theme="dark"] .num-ic.kcal{color:var(--orange)}
 .num-inp:focus{outline:none; color:var(--blue)}
 .num-inp::placeholder{color:var(--tx3); font-weight:600}
 .num-unit{flex:none; width:30px; margin-left:-4px; font-size:12px; color:var(--tx3)}
-.num-quick{display:flex; gap:6px; margin-top:12px; padding-top:11px; border-top:.5px solid var(--line)}
-.num-quick .qb{
-  flex:1; min-width:0; height:34px; padding:0 4px;
-  font-size:12.5px; border-radius:10px; background:var(--field-bg);
-}
 .num-prev{
   margin:2px var(--gap) 0; padding:12px var(--gap);
   background:var(--card); border-radius:16px; box-shadow:var(--sh-1);
@@ -1140,52 +1352,88 @@ html[data-theme="dark"] .num-ic.kcal{color:var(--orange)}
 .np-row.sum b{font-size:16px; font-weight:700}
 
 /* ============================================================
-   设置 → 目标（单独一层）
+   设置 → 目标（自动计算）
    ============================================================ */
-.goal-sum{display:flex; gap:10px; margin:0 var(--gap)}
-.gs-item{
-  flex:1; background:var(--card); border-radius:var(--r);
-  padding:16px 10px 14px; text-align:center; box-shadow:var(--sh-1);
+.goal-sex{
+  flex:none; display:flex; gap:2px; padding:2px; border-radius:9px;
+  background:var(--card3); transition:background .3s;
 }
-.gs-item b{
-  display:block; font:700 28px/1.15 var(--fm); letter-spacing:-.05em;
+.goal-sex button{
+  height:28px; padding:0 14px; border-radius:7px;
+  font-size:13px; font-weight:600; color:var(--tx2);
+}
+.goal-sex button.on{
+  background:var(--card); color:var(--tx);
+  box-shadow:0 1px 3px rgba(0,0,0,.12), 0 0 0 .5px rgba(0,0,0,.04);
+}
+html[data-theme="dark"] .goal-sex button.on{background:#48484A; color:#fff}
+.goal-unit{flex:none; width:22px; margin-left:-4px; font-size:12px; color:var(--tx3)}
+#goalAct{width:190px; font-size:13.5px}
+.goal-auto{font-size:11px; font-weight:500; color:var(--tx3)}
+
+.goal-result{
+  margin:0 var(--gap); padding:16px; border-radius:22px; overflow:hidden;
+  background:linear-gradient(155deg,rgba(216,255,71,.13),var(--card) 42%,var(--card) 100%);
+  box-shadow:0 0 0 .5px rgba(216,255,71,.22), var(--sh-1);
+}
+html[data-theme="dark"] .goal-result{
+  background:linear-gradient(155deg,rgba(216,255,71,.08),#2C2C2E 42%,#2C2C2E 100%);
+  box-shadow:0 0 0 .5px rgba(216,255,71,.16), var(--sh-1);
+}
+.goal-rc-top{display:flex; align-items:center; gap:8px}
+.goal-phase-pill{
+  display:inline-flex; align-items:center; height:23px; padding:0 9px;
+  border-radius:999px; background:var(--accent); color:var(--accent-fg);
+  font-size:10.5px; font-weight:700;
+}
+.goal-rc-label{font-size:11px; color:var(--tx2)}
+.goal-big{display:flex; align-items:baseline; gap:6px; margin-top:8px}
+.goal-big b{
+  font:750 40px/1 var(--fm); letter-spacing:-.055em;
   color:var(--tx); font-variant-numeric:tabular-nums;
 }
-.gs-item span{display:block; margin-top:4px; font-size:12px; color:var(--tx2)}
+.goal-big span{font-size:12px; color:var(--tx3); font-weight:600}
+.goal-split{display:grid; grid-template-columns:1fr 1fr; gap:8px; margin-top:14px}
+.goal-split > div{
+  background:var(--card3); border-radius:13px; padding:9px 11px;
+  display:flex; flex-wrap:wrap; align-items:baseline; gap:3px;
+}
+.goal-split span{width:100%; font-size:10.5px; color:var(--tx3); font-weight:600}
+.goal-split b{
+  font-size:20px; font-weight:700; letter-spacing:-.035em;
+  color:var(--tx); font-variant-numeric:tabular-nums;
+}
+.goal-split em{font-style:normal; font-size:10.5px; color:var(--tx3)}
 
-/* ============================================================
-   饮食页底部的「每天怎么吃」速查卡
-   默认收起（只有一行），点开才渲染里面的内容。
-   纯文字排版，不参与任何计算。
-   ============================================================ */
-.dp-meal{padding:11px 0; border-bottom:1px solid var(--line)}
-.dp-meal:last-child{border-bottom:0; padding-bottom:2px}
-.dp-hd{display:flex; justify-content:space-between; align-items:baseline; gap:10px}
-.dp-hd b{font-size:15px; font-weight:650}
-.dp-hd s{text-decoration:none; font-size:13px; color:var(--tx2); font-variant-numeric:tabular-nums}
-.dp-it{font-size:13px; color:var(--tx2); line-height:1.65; margin-top:5px}
-.dp-sum{
-  font-size:12.5px; color:var(--tx3); line-height:1.65;
-  margin-top:12px; padding-top:10px; border-top:1px dashed var(--line);
+.goal-intensity{margin-top:13px; padding-top:12px; border-top:.5px solid var(--line)}
+.goal-int-row{display:flex; justify-content:space-between; align-items:baseline; gap:10px}
+.goal-int-row span{font-size:12.5px; color:var(--tx2)}
+.goal-int-row b{font-size:12.5px; font-weight:700; color:var(--accent); font-variant-numeric:tabular-nums}
+html[data-theme="light"] .goal-int-row b{color:var(--tx)}
+.goal-intensity input[type=range]{
+  -webkit-appearance:none; appearance:none; width:100%; height:4px;
+  margin:12px 0 7px; border-radius:3px; outline:none;
+  background:linear-gradient(90deg,var(--accent) 0%,var(--accent) var(--fill,50%),
+             var(--card3) var(--fill,50%),var(--card3) 100%);
 }
-.dp-t{font-size:13px; font-weight:700; color:var(--tx2); padding-bottom:4px}
-.dp-buy{
-  display:flex; flex-wrap:wrap; align-items:baseline; gap:8px;
-  padding:9px 0; border-bottom:1px solid var(--line);
+.goal-intensity input[type=range]::-webkit-slider-thumb{
+  -webkit-appearance:none; appearance:none; width:22px; height:22px;
+  border-radius:50%; background:#fff; border:0; box-shadow:0 2px 8px rgba(0,0,0,.3);
 }
-.dp-buy:last-of-type{border-bottom:0}
-.dp-buy b{font-size:14px; font-weight:600}
-.dp-buy s{text-decoration:none; font-size:13px; font-weight:650; color:var(--blue); margin-left:auto; font-variant-numeric:tabular-nums}
-.dp-s{flex-basis:100%; font-size:12.5px; color:var(--tx3); line-height:1.7}
-.dp-s b{color:var(--tx2); font-weight:650}
+.goal-intensity input[type=range]:disabled{opacity:.35}
+.goal-int-scale{display:flex; justify-content:space-between; font-size:10px; color:var(--tx3)}
+.goal-maintain-note{font-size:11.5px; color:var(--tx3); line-height:1.6; margin-top:4px}
+.goal-kv{margin-top:10px; padding-top:7px; border-top:.5px solid var(--line)}
+.goal-kv > div{
+  display:flex; justify-content:space-between; gap:12px;
+  padding:4px 0; font-size:12.5px; color:var(--tx3);
+}
+.goal-kv b{font-size:12.5px; font-weight:600; color:var(--tx2); font-variant-numeric:tabular-nums}
+.goal-kv > div:last-child b{color:var(--tx)}
+.goal-formula{margin:13px 2px 0; font-size:11px; line-height:1.7; color:var(--tx3); font-variant-numeric:tabular-nums}
+.goal-adv-row .chev{transition:transform .18s; font-size:16px; color:var(--tx3)}
+.goal-adv-row.goal-adv-open .chev{transform:rotate(90deg)}
 
-/* 饮食计划卡顶部的「今天练 / 今天休息 · 目标多少 kcal」 */
-.dp-day{
-  font-size:13.5px; color:var(--tx2); line-height:1.7;
-  padding:0 0 11px; margin-bottom:2px; border-bottom:1px solid var(--line);
-}
-.dp-day > b{font-size:15px; font-weight:700; color:var(--tx)}
-.dp-day .dp-s{margin-top:5px}
 
 /* ============================================================
    训练首页：黑色主卡 + 白色清单

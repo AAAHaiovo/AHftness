@@ -251,15 +251,22 @@ function warmRowHTML(w, big) {
 var MUSCLES = ["胸", "背", "肩", "三头", "二头", "腿", "臀", "核心"];
 
 var DEFAULT_SETTINGS = {
-  /* 消耗从 3000 改成 2600：3000 是按「每天都有大运动量」估的，日常上课 +
-     一周三练的学生到不了。181cm/70kg 按 Mifflin × 1.5 算出来约 2600。
-     目标摄入 = 2600 − 缺口，训练日 2400、休息日 2100，跟饮食计划对得上。
-     （这个只影响新装 / 清空数据后的默认值；已经存过的设置不会被覆盖，
-       要改得自己去「设置」里改。）*/
-  proteinTarget: 150,   // g
-  tdee: 2600,           // 每日总消耗 kcal（基础代谢 + 日常活动 + 训练）
-  deficitTrain: 200,    // 训练日热量缺口
-  deficitRest: 500,     // 休息日热量缺口
+  /* 身体数据 + 目标：设置里的「目标」窗口用 Mifflin-St Jeor 自动算。
+     181cm / 70kg / 20 岁 / 中度活动 → BMR 1736，TDEE 2691；
+     减脂 −400 → 目标 2291，训练日 2391、休息日 2191；蛋白 1.8g/kg = 126g。
+     （只影响新装 / 清空数据后的默认值；已经存过的设置不会被覆盖，
+       要改得自己去「设置 → 目标」里改。）*/
+  sex: "male",          // male / female
+  bodyHeight: 181,      // cm
+  bodyWeight: 70,       // kg（算 BMR 用）
+  bodyAge: 20,
+  activity: 1.55,       // 1.2 / 1.375 / 1.55 / 1.725 / 1.9
+  phase: "cut",         // cut / maintain / bulk
+  phaseAdjust: 400,     // 减脂缺口或增肌盈余的绝对值
+  proteinTarget: 126,   // g
+  tdee: 2691,           // 每日总消耗 kcal（基础代谢 + 日常活动 + 训练）
+  deficitTrain: 300,    // 训练日热量缺口；增肌时为负数（盈余）
+  deficitRest: 500,     // 休息日热量缺口；增肌时为负数（盈余）
   weightTarget: 78,     // kg
   defaultRest: 90,      // 秒
   /* RIR（还能再做几次）那一列。默认关 —— 大部分人不用，
@@ -365,8 +372,7 @@ var U = {                       // 界面状态（不持久化）
   urls: [],                     // 照片 objectURL 缓存
   mealDraft: null,              // 「记一顿」的草稿，来回切层不丢已选的东西
   foodMg: false,                // 「记一顿」里是否开着「管理常吃」模式
-  foodCat: "staple",            // 「全部食物」里选中的分类
-  dietPlanOpen: false,          // 饮食页底部「每天怎么吃」速查卡是否展开
+  foodCat: "all",               // 「全部食物」里选中的分类（all = 全部）
   planDay: null,                // 计划页顶部选中的那一天（d1–d4 / rest）
   pickedDay: null,              // 「换一天」选的训练日；还没真正开始训练时不写 logs
   calPickYear: null             // 日历长按年月时，选择器里的年份
@@ -574,6 +580,13 @@ function kcalTargetFor(date) {
   var s = D.settings;
   var t = num(s.tdee) - (dayMode(date) === "train" ? num(s.deficitTrain) : num(s.deficitRest));
   return Math.round(Math.max(800, t));   /* 缺口填得比消耗还大时兜一下，别出现负数 */
+}
+/* 缺口为正显示「−300」，增肌负数显示「+400」 */
+function deficitTxt(n) {
+  n = num(n);
+  if (n > 0) return "−" + Math.round(n);
+  if (n < 0) return "+" + Math.round(-n);
+  return "0";
 }
 
 /* 动作要点按「·」拆成小药丸，居中整齐分布，不再是一长条左对齐的灰字 */
@@ -807,6 +820,10 @@ function toast(msg, cls) {
 var sheetOnDone = null;
 /* 弹层内部原地重绘用的。加/删/排序动作后要刷新列表，但不想把弹层关掉重开。 */
 var sheetRefresh = null;
+/* 关闭时有一段 300ms 的等待（等下滑动画走完再清空内容）。
+   如果这 300ms 里又打开了下一层（比如「选演示」选完立刻回到动作详情），
+   那个旧的定时器会把新弹层的内容清掉 —— 所以开新层时要先把它取消。 */
+var sheetCloseT = null;
 function refreshSheet() {
   if (!sheetRefresh) return;
   var sb = $("#sheetBody"), y = sb.scrollTop;   /* 记住滚到哪了…… */
@@ -816,6 +833,7 @@ function refreshSheet() {
 
 function openSheet(title, bodyHTML, onDone, doneLabel) {
   var w = $("#sheetWrap");
+  if (sheetCloseT) { clearTimeout(sheetCloseT); sheetCloseT = null; }
   var wasOpen = !w.hidden && w.classList.contains("on");
   $("#sheetTitle").textContent = title || "";
   var sb = $("#sheetBody");
@@ -841,7 +859,12 @@ function openSheet(title, bodyHTML, onDone, doneLabel) {
 function closeSheet() {
   var w = $("#sheetWrap");
   w.classList.remove("on");
-  setTimeout(function () { w.hidden = true; $("#sheetBody").innerHTML = ""; }, 300);
+  if (sheetCloseT) clearTimeout(sheetCloseT);
+  sheetCloseT = setTimeout(function () {
+    sheetCloseT = null;
+    w.hidden = true;
+    $("#sheetBody").innerHTML = "";
+  }, 300);
   sheetOnDone = null;
   render();
 }
@@ -1568,8 +1591,8 @@ function viewDiet() {
 
   /* 训练日 / 休息日：App 先自己猜，猜错了点一下就能改 */
   h += '<div class="seg">' +
-    '<button data-act="nutMode" data-v="train" class="' + (mode === "train" ? "on" : "") + '">训练日 −' + num(st.deficitTrain) + "</button>" +
-    '<button data-act="nutMode" data-v="rest" class="' + (mode === "rest" ? "on" : "") + '">休息日 −' + num(st.deficitRest) + "</button></div>";
+    '<button data-act="nutMode" data-v="train" class="' + (mode === "train" ? "on" : "") + '">训练日 ' + deficitTxt(st.deficitTrain) + "</button>" +
+    '<button data-act="nutMode" data-v="rest" class="' + (mode === "rest" ? "on" : "") + '">休息日 ' + deficitTxt(st.deficitRest) + "</button></div>";
 
   var pLeft = tp - np, kLeft = tk - nk;
   var pTxt = pLeft > 0 ? "还差 " + Math.round(pLeft) + " g" : "已达标";
@@ -1607,101 +1630,7 @@ function viewDiet() {
   }
   h += '<div class="sec"><div class="sec-t">最近 7 天</div><div class="card">' + rows + "</div></div>";
 
-  h += dietPlanHTML();
-
-  h += '<div class="foot">蛋白目标 ' + tp + "g 是按你 70kg 体重的 1.6–2.2 g/kg 区间取的中间值。<br>热量目标 = 每日总消耗 − 当天缺口，都在「设置」里改。</div>";
-  return h;
-}
-
-/* ---------------- 饮食计划（速查卡） ----------------
-   纯静态参考：早上照着买、在食堂照着点。
-   不参与任何计算，也不写存储 —— 要改计划就改下面两个数组。 */
-var DIET_PLAN = [
-  { t: "早餐", k: 620, p: 42, it: "希腊酸奶 120 g · 燕麦 65 g · 蓝莓干 20 g · 鸡蛋 3 个" },
-  { t: "午餐", k: 825, p: 48, it: "米饭 1.5 碗 · 番茄炒蛋 · 西兰花 · 去皮卤鸭腿 1 个<br>食堂的菜一律先过一遍热水再吃" },
-  { t: "训练前后", k: 215, p: 25, it: "香蕉 1 根 · 蛋白粉 1 勺" },
-  { t: "晚餐", k: 460, p: 32, it: "燕麦 65 g（或全麦面包 100 g）· 花生酱 15 g · 蛋白粉 1 勺" }
-];
-var DIET_BUY = [
-  { n: "希腊酸奶 120 g 杯装", c: "¥3.5", s: "冷藏。放阴凉处，一杯一开，开封当天喝完" },
-  { n: "蓝莓干 20 g", c: "¥0.8", s: "常温。每天只倒 20 g 出来，袋子收起来" },
-  { n: "真空卤鸭腿 1 袋", c: "¥3.5", s: "常温。吃前热水冲一下，皮撕掉" },
-  { n: "燕麦 100 g", c: "¥1.3", s: "常温，放一学期不怕坏" },
-  { n: "苹果 1 个", c: "¥1.5", s: "常温，补纤维（这块最容易缺）" }
-];
-
-/* 这张表是固定的（2120 kcal），可今天的目标是跟着「练 / 休」变的
-   （训练日 2600−200=2400，休息日 2600−500=2100）。两个数字各说各的会很误导，
-   所以把差额直接算出来写在卡片头上：差多少、怎么补、补什么。 */
-function dietPlanDayHTML() {
-  var today = ds();
-  var mode = dayMode(today);
-  var tk = kcalTargetFor(today);
-  var total = 0;
-  DIET_PLAN.forEach(function (m) { total += m.k; });
-  var diff = tk - total;
-  var note;
-  if (Math.abs(diff) <= 60) {
-    note = "这张表合计 " + total + " kcal，跟今天的目标正好对上，热量不用再调。";
-  } else if (diff > 0) {
-    note = "这张表合计 " + total + " kcal，比目标少 <b>" + Math.round(diff) + " kcal</b> —— " +
-      (mode === "train"
-        ? "训练前后那顿再加 <b>1 根香蕉 + 半勺蛋白粉</b>，正好补上。"
-        : "加 <b>1 根香蕉</b>就够了。");
-  } else {
-    note = "这张表合计 " + total + " kcal，比目标多 <b>" + Math.round(-diff) + " kcal</b> —— " +
-      "晚餐燕麦少 20 g，或者花生酱减 5 g。";
-  }
-  var protein = 0;
-  DIET_PLAN.forEach(function (m) { protein += m.p; });
-  return '<div class="dp-day"><b>' + (mode === "train" ? "今天练" : "今天休息") + "</b>" +
-    ' · 目标 <b>' + tk + " kcal</b> · 蛋白 " + protein + " g" +
-    '<div class="dp-s">' + note + "</div></div>";
-}
-
-function dietPlanHTML() {
-  var totalK = 0;
-  DIET_PLAN.forEach(function (m) { totalK += m.k; });
-  var todayTk = kcalTargetFor(ds());
-  var todayMode = dayMode(ds());
-  var h = '<div class="sec"><div class="sec-t">每天怎么吃</div>';
-  h += '<div class="card"><div class="row" data-act="dietPlan">' +
-    '<div class="rl"><div class="rt">饮食计划 · 照着吃、照着买</div>' +
-    '<div class="rs">' + (todayMode === "train" ? "今天练 " : "今天休息 ") + todayTk +
-    " kcal · 这张表 " + totalK + " kcal · 147 g 蛋白</div></div>" +
-    '<span class="chev">' + (U.dietPlanOpen ? "⌄" : "›") + "</span></div>";
-
-  if (U.dietPlanOpen) {
-    h += '<div class="card-pad" style="border-top:1px solid var(--line)">';
-    h += dietPlanDayHTML();
-    DIET_PLAN.forEach(function (m) {
-      h += '<div class="dp-meal"><div class="dp-hd"><b>' + m.t + "</b>" +
-        "<s>" + m.k + " kcal · " + m.p + " g</s></div>" +
-        '<div class="dp-it">' + m.it + "</div></div>";
-    });
-    h += '<div class="dp-sum">合计 ≈2120 kcal · 147 g 蛋白 · 68 g 脂肪。<br>' +
-      "蛋白 147 g ≈ 你 70 kg 的 2.1 g/kg，在区间里。脂肪 68 g 已经在底线之上，别再往下压。</div>";
-    h += "</div>";
-
-    h += '<div class="card-pad" style="border-top:1px solid var(--line)">';
-    h += '<div class="dp-t">每天买什么 · 不到 12 元</div>';
-    DIET_BUY.forEach(function (b) {
-      h += '<div class="dp-buy"><b>' + b.n + "</b><s>" + b.c + "</s>" +
-        '<div class="dp-s">' + b.s + "</div></div>";
-    });
-    h += '<div class="dp-sum">合计 ¥10.6 / 天（¥12 的上限内）</div>';
-    h += "</div>";
-
-    h += '<div class="card-pad" style="border-top:1px solid var(--line)">';
-    h += '<div class="dp-t">几条不能忘的</div>';
-    h += '<div class="dp-s">· 食堂的菜<b>过一遍热水</b>再吃 —— 最省事、收益最大的一步，一天省 200–300 kcal<br>' +
-      "· 卤鸭腿吃前热水冲一下，皮撕掉<br>" +
-      "· 蓝莓干一袋 500 g 有 1350 kcal，别整袋抓着吃<br>" +
-      "· 脂肪别低于 55 g —— 它管睾酮，低了恢复和状态都会掉<br>" +
-      "· 酸奶胀包、开盖有异味就扔；只是变酸、出水还能吃</div>";
-    h += "</div>";
-  }
-  h += "</div></div>";
+  h += '<div class="foot">蛋白目标 ' + tp + "g 是按你 " + fmt(num(st.bodyWeight) || 70, 1) + "kg 体重的 1.8 g/kg 算的（建议 1.6–2.2）。<br>热量目标 = 每日总消耗 − 当天缺口（增肌时缺口为负，等于多吃），都在「设置 → 目标」里改。</div>";
   return h;
 }
 
@@ -2067,8 +1996,7 @@ document.addEventListener("click", function (e) {
     case "editK": nutriSheet(ds(), "k"); break;
     /* 每次重新打开「记一顿」都从普通模式开始 —— 免得上次开着「管理常吃」，
        这次一进来点啥都进编辑页，莫名其妙。 */
-    case "mealSheet": U.foodMg = false; mealSheet(ds()); break;
-    case "dietPlan": U.dietPlanOpen = !U.dietPlanOpen; render(); break;
+    case "mealSheet": U.foodMg = false; U.foodCat = "all"; mealSheet(ds()); break;
     case "mealView": mealViewSheet(t.getAttribute("data-id")); break;
     case "addP": addNutri("p", +t.getAttribute("data-v")); break;
     case "addK": addNutri("k", +t.getAttribute("data-v")); break;
@@ -2905,6 +2833,331 @@ function openCtxMenu(el, eid) {
   requestAnimationFrame(function () { w.classList.add("on"); });
 }
 
+/* ============================================================
+   11c. 动作详情：3D 演示（数据集 GIF）+ 部位图（MIT）
+   ------------------------------------------------------------
+   只给「完全对应」的动作加 GIF（EX_GIF）；没有匹配的不硬加，
+   只显示部位图、步骤和康复说明。
+   ============================================================ */
+var EX_GIF = {
+  e1: "0314", e2: "0171", e3: "0025", e4: "0251",
+  e6: "0651", e7: "3563", e8: "0027", e9: "0861", e10: "0238", e11: "1641",
+  e12: "0334", e14: "0602",
+  e18: "0085", e19: "0043", e20: "0472", e21: "2133", e22: "0175",
+  e23: "0334", e26: "0602"
+};
+function bz(view, primary, secondary, pLabel, sLabel) {
+  return { view: view, primary: primary, secondary: secondary, p: pLabel, s: sLabel };
+}
+var EX_BODY = {
+  e1: bz("front", ["chest"], ["deltoids", "triceps"], "上胸（胸大肌）", "三角肌前束 · 肱三头肌"),
+  e2: bz("front", ["chest"], ["deltoids"], "上胸（胸大肌）", "三角肌前束"),
+  e3: bz("front", ["chest"], ["deltoids", "triceps"], "胸大肌", "三角肌前束 · 肱三头肌"),
+  e4: bz("front", ["chest", "triceps"], ["deltoids"], "下胸 / 肱三头肌", "三角肌前束"),
+  e5: bz("front", ["triceps"], ["forearm"], "肱三头肌", "前臂"),
+  e6: bz("back", ["upper-back"], ["biceps", "forearm"], "背阔肌 / 上背", "肱二头肌 · 前臂"),
+  e7: bz("back", ["upper-back"], ["biceps", "forearm"], "背阔肌", "肱二头肌 · 前臂"),
+  e8: bz("back", ["upper-back"], ["biceps", "lower-back"], "上背 / 背阔肌", "肱二头肌 · 下背"),
+  e9: bz("back", ["upper-back"], ["biceps"], "上背", "肱二头肌"),
+  e10: bz("back", ["upper-back"], ["triceps"], "背阔肌", "肱三头肌"),
+  e11: bz("front", ["biceps"], ["forearm"], "肱二头肌", "前臂"),
+  e12: bz("front", ["deltoids"], ["trapezius"], "三角肌中束", "斜方肌"),
+  e13: bz("back", ["deltoids"], ["trapezius", "upper-back"], "三角肌后束 / 肩袖", "斜方肌中下束 · 菱形肌"),
+  e14: bz("back", ["deltoids"], ["upper-back", "trapezius"], "三角肌后束", "斜方肌 · 菱形肌"),
+  e15: bz("front", ["deltoids"], ["triceps"], "三角肌前束", "肱三头肌"),
+  e16: bz("back", ["gluteal"], ["hamstring", "lower-back"], "臀大肌", "腘绳肌 · 下背"),
+  e17: bz("front", ["quadriceps"], ["adductors"], "股四头肌", "臀大肌 · 腘绳肌"),
+  e18: bz("back", ["gluteal", "hamstring"], ["lower-back"], "臀大肌 · 腘绳肌", "下背 · 核心"),
+  e19: bz("front", ["quadriceps"], ["adductors"], "股四头肌", "臀大肌 · 腘绳肌"),
+  e20: bz("front", ["abs"], ["obliques"], "腹直肌", "腹斜肌 / 髋屈肌"),
+  e21: bz("front", ["abs"], ["forearm", "trapezius"], "核心 / 前臂", "斜方肌"),
+  e22: bz("front", ["abs"], ["obliques"], "腹直肌", "腹斜肌"),
+  e23: bz("front", ["deltoids"], ["trapezius"], "三角肌中束", "斜方肌"),
+  e24: bz("back", ["deltoids"], ["trapezius", "upper-back"], "三角肌后束 / 肩袖", "斜方肌中下束 · 菱形肌"),
+  e25: bz("front", ["deltoids"], ["triceps"], "三角肌前束", "肱三头肌"),
+  e26: bz("back", ["deltoids"], ["upper-back", "trapezius"], "三角肌后束", "斜方肌 · 菱形肌")
+};
+var BODY_BY_MG = {
+  "胸": bz("front", ["chest"], ["deltoids", "triceps"], "胸大肌", "三角肌前束 · 肱三头肌"),
+  "背": bz("back", ["upper-back"], ["biceps"], "背阔肌 / 上背", "肱二头肌"),
+  "肩": bz("front", ["deltoids"], ["trapezius"], "三角肌", "斜方肌"),
+  "三头": bz("front", ["triceps"], ["forearm"], "肱三头肌", "前臂"),
+  "二头": bz("front", ["biceps"], ["forearm"], "肱二头肌", "前臂"),
+  "腿": bz("front", ["quadriceps"], ["adductors"], "股四头肌", "臀大肌 · 腘绳肌"),
+  "臀": bz("back", ["gluteal"], ["hamstring", "lower-back"], "臀大肌", "腘绳肌 · 下背"),
+  "核心": bz("front", ["abs"], ["obliques"], "腹直肌", "腹斜肌")
+};
+var EX_REHAB = {
+  e13: [
+    "改善圆肩 / 含胸，让肩胛骨后缩更自然",
+    "增强三角肌后束 / 肩袖稳定",
+    "推举、卧推前热身，减少肩前扣",
+    "长期伏案、上背无力的人优先"
+  ],
+  e24: [
+    "改善圆肩 / 含胸，让肩胛骨后缩更自然",
+    "增强三角肌后束 / 肩袖稳定",
+    "推举、卧推前热身，减少肩前扣",
+    "长期伏案、上背无力的人优先"
+  ]
+};
+function bodyMapSVG(view, primary, secondary) {
+  var data = view === "back" ? window.BODY_BACK : window.BODY_FRONT;
+  if (!data) return "";
+  var vb = view === "back" ? "724 0 724 1448" : "0 0 724 1448";
+  var prim = primary || [], sec = secondary || [];
+  var active = prim.concat(sec);
+  var base = data.map(function (g) {
+    return (g.left || []).map(function (d) { return '<path d="' + d + '"/>'; }).join("") +
+      (g.right || []).map(function (d) { return '<path d="' + d + '"/>'; }).join("");
+  }).join("");
+  var overlay = data.filter(function (g) { return active.indexOf(g.slug) >= 0; }).map(function (g) {
+    var cls = prim.indexOf(g.slug) >= 0 ? "bm-p" : "bm-s";
+    return (g.left || []).map(function (d) { return '<path class="' + cls + '" d="' + d + '"/>'; }).join("") +
+      (g.right || []).map(function (d) { return '<path class="' + cls + '" d="' + d + '"/>'; }).join("");
+  }).join("");
+  return '<svg class="bm-svg" viewBox="' + vb + '" preserveAspectRatio="xMidYMid meet" aria-hidden="true"><g class="bm-base">' + base + '</g>' + overlay + '</svg>';
+}
+
+/* ---------- 动作库索引 / 自定义动作配演示 ----------
+   1,324 条数据集只带一个轻量索引（exercise-index.js）；
+   GIF 不打包，选中后从 GitHub 按需取回并缓存在本机。 */
+var LOCAL_GIF_IDS = {};
+Object.keys(EX_GIF).forEach(function (k) { LOCAL_GIF_IDS[EX_GIF[k]] = true; });
+var EX_CDN = "https://cdn.jsdelivr.net/gh/hasaneyldrm/exercises-dataset@main/";
+
+var EX_PART_ZH = {
+  chest: "胸", back: "背", shoulders: "肩", "upper arms": "上臂",
+  "lower arms": "前臂", "upper legs": "腿", "lower legs": "小腿",
+  waist: "核心", cardio: "有氧", neck: "颈"
+};
+var EX_EQ_ZH = {
+  "body weight": "自重", dumbbell: "哑铃", barbell: "杠铃", cable: "绳索",
+  "leverage machine": "固定器械", band: "弹力带", "resistance band": "弹力带",
+  "smith machine": "史密斯", kettlebell: "壶铃", weighted: "负重",
+  "stability ball": "健身球", "ez barbell": "EZ 杠", other: "其他", machine: "器械"
+};
+var EX_TARGET_ZH = {
+  pectorals: "胸大肌", "upper chest": "上胸", "upper back": "上背", lats: "背阔肌",
+  delts: "三角肌", deltoids: "三角肌", "rear deltoids": "三角肌后束",
+  triceps: "肱三头肌", biceps: "肱二头肌", forearms: "前臂",
+  abs: "腹直肌", obliques: "腹斜肌", glutes: "臀大肌", hamstrings: "腘绳肌",
+  quadriceps: "股四头肌", quads: "股四头肌", calves: "小腿",
+  traps: "斜方肌", trapezius: "斜方肌", rhomboids: "菱形肌",
+  "lower back": "下背", "hip flexors": "髋屈肌", adductors: "内收肌",
+  "rotator cuff": "肩袖", shoulders: "肩"
+};
+/* 中文关键词 → 数据集英文名里的词。用于搜索和自动建议，
+   不做机器翻译；匹配不到的让用户按部位/器械手动选。 */
+var EX_ZH_TERMS = [
+  ["卧推", "bench press"], ["上斜", "incline"], ["下斜", "decline"], ["平板", "flat"],
+  ["哑铃", "dumbbell"], ["杠铃", "barbell"], ["绳索", "cable"], ["龙门", "cable"],
+  ["史密斯", "smith"], ["壶铃", "kettlebell"], ["弹力带", "band"], ["阻力带", "band"],
+  ["固定器械", "leverage machine"], ["器械", "machine"], ["自重", "body weight"],
+  ["深蹲", "squat"], ["硬拉", "deadlift"], ["罗马尼亚", "romanian"], ["直腿", "stiff leg"],
+  ["划船", "row"], ["下拉", "pulldown"], ["引体", "pull-up"], ["引体向上", "pull-up"],
+  ["弯举", "curl"], ["下压", "pushdown"], ["臂屈伸", "extension"], ["碎颅", "skull"],
+  ["推举", "press"], ["肩推", "shoulder press"], ["实力推", "overhead press"],
+  ["过头推", "overhead press"], ["侧平举", "lateral raise"], ["前平举", "front raise"],
+  ["飞鸟", "fly"], ["夹胸", "fly"], ["面拉", "face pull"], ["俯卧撑", "push-up"],
+  ["双杠", "dip"], ["卷腹", "crunch"], ["举腿", "leg raise"], ["平板支撑", "plank"],
+  ["农夫行走", "farmers walk"], ["臀推", "hip thrust"], ["臀桥", "glute bridge"],
+  ["分腿蹲", "split squat"], ["保加利亚", "bulgarian"], ["弓步", "lunge"],
+  ["腿举", "leg press"], ["腿弯举", "leg curl"], ["腿屈伸", "leg extension"],
+  ["提踵", "calf raise"], ["拉伸", "stretch"], ["转体", "rotation"], ["侧屈", "side bend"],
+  ["反向蝴蝶", "reverse fly"], ["蝴蝶机", "fly"], ["后束", "rear delt"]
+];
+
+function exLower(s) { return String(s == null ? "" : s).toLowerCase(); }
+function exTerms(q) {
+  var s = exLower(q).trim();
+  var out = [];
+  if (!s) return out;
+  if (/[a-z]/.test(s)) out.push(s);
+  EX_ZH_TERMS.forEach(function (p) {
+    if (s.indexOf(p[0]) >= 0) out.push(p[1]);
+  });
+  return out.filter(function (t, i, a) { return a.indexOf(t) === i; });
+}
+function exSearch(q, part, eq, limit) {
+  var list = window.EX_INDEX || [];
+  var raw = exLower(q).trim();
+  var terms = exTerms(q);
+  var out = [], partial = [];
+  for (var i = 0; i < list.length; i++) {
+    var rec = list[i];
+    if (part && rec.b !== part) continue;
+    if (eq && rec.e !== eq) continue;
+    var score = 0, hit = 0;
+    if (raw) {
+      var name = exLower(rec.n);
+      if (/[a-z]/.test(raw) && name.indexOf(raw) >= 0) score += 6;
+      for (var j = 0; j < terms.length; j++) if (name.indexOf(terms[j]) >= 0) { score += 3; hit++; }
+      if (!score) continue;
+    } else if (!part && !eq) {
+      continue;   /* 没关键词也没筛选：先不铺 1,324 条 */
+    }
+    /* 中文词组翻成两三个英文词时，先只留「每个词都对得上」的
+       （绳索下压 → cable + pushdown），免得把 156 个 cable 动作全铺出来；
+       一个都对不上再放宽到「命中任意一个」。 */
+    if (raw && terms.length > 1 && hit < terms.length && !(name.indexOf(raw) >= 0 && /[a-z]/.test(raw))) {
+      partial.push({ rec: rec, score: score });
+      continue;
+    }
+    out.push({ rec: rec, score: score });
+  }
+  if (!out.length && partial.length) out = partial;
+  out.sort(function (a, b) {
+    if (b.score !== a.score) return b.score - a.score;
+    /* 同分时短的优先：「绳索下压」先给 cable pushdown，
+       而不是 cable incline pushdown（多一个修饰词，是另一个部位的动作）。 */
+    if (a.rec.n.length !== b.rec.n.length) return a.rec.n.length - b.rec.n.length;
+    return a.rec.n.localeCompare(b.rec.n);
+  });
+  return out.slice(0, limit || 40).map(function (x) { return x.rec; });
+}
+function exSuggest(name, limit) {
+  return exSearch(name, "", "", limit || 3);
+}
+function gifInfoFor(ex) {
+  var id = ex.gifId || EX_GIF[ex.id];
+  if (id && LOCAL_GIF_IDS[id]) return { id: id, local: "ex-gifs/" + id + ".gif" };
+  if (ex.gifId && ex.gifFile) return { id: ex.gifId, file: ex.gifFile, remote: true };
+  if (id) return { id: id, local: "ex-gifs/" + id + ".gif" };
+  return null;
+}
+function applyExGif(eid, id) {
+  var ex = findEx(eid); if (!ex) return;
+  var rec = null;
+  (window.EX_INDEX || []).some(function (r) { if (r.i === id) { rec = r; return true; } });
+  if (!rec) return;
+  ex.gifId = rec.i; ex.gifFile = rec.g; ex.gifName = rec.n;
+  save("plan");
+  exInfoSheet(eid);
+}
+function fetchDatasetGif(file) {
+  var api = "https://api.github.com/repos/hasaneyldrm/exercises-dataset/contents/videos/" +
+    encodeURIComponent(file) + "?ref=main";
+  return fetch(api, { headers: { "Accept": "application/vnd.github+json" } })
+    .then(function (r) {
+      if (!r.ok) throw new Error("api " + r.status);
+      return r.json();
+    })
+    .then(function (j) {
+      if (!j.content) throw new Error("no content");
+      var bin = atob(String(j.content).replace(/\s/g, ""));
+      var arr = new Uint8Array(bin.length);
+      for (var i = 0; i < bin.length; i++) arr[i] = bin.charCodeAt(i);
+      return new Blob([arr], { type: "image/gif" });
+    })
+    .catch(function () {
+      /* API 限流 / 网络不同时，再试 CDN */
+      return fetch(EX_CDN + "videos/" + encodeURIComponent(file)).then(function (r) {
+        if (!r.ok) throw new Error("cdn " + r.status);
+        return r.blob();
+      });
+    });
+}
+function loadRemoteGif(id, file) {
+  var img = document.getElementById("exGifImg");
+  var loading = document.getElementById("exGifLoading");
+  if (!img) return;
+  function show(b) {
+    if (!(b instanceof Blob)) return;
+    var u = URL.createObjectURL(b);
+    U.urls.push(u);
+    img.src = u;
+    img.hidden = false;
+    if (loading) loading.hidden = true;
+  }
+  Store.get("gif:" + id).then(function (b) {
+    if (b instanceof Blob) { show(b); return; }
+    fetchDatasetGif(file).then(function (blob) {
+      Store.set("gif:" + id, blob).catch(function () {});
+      show(blob);
+    }).catch(function () {
+      if (loading) loading.textContent = "演示加载失败，先看部位图和步骤";
+    });
+  }).catch(function () {
+    if (loading) loading.textContent = "演示加载失败，先看部位图和步骤";
+  });
+}
+function openExPicker(eid) {
+  var ex = findEx(eid); if (!ex) return;
+  if (!window.EX_INDEX || !window.EX_INDEX.length) {
+    toast("动作库索引没加载，检查 exercise-index.js");
+    return;
+  }
+  var st = { q: ex.n || "", part: "", eq: "" };
+  var PARTS = [["", "全部"], ["chest", "胸"], ["back", "背"], ["shoulders", "肩"],
+    ["upper arms", "上臂"], ["lower arms", "前臂"], ["upper legs", "腿"],
+    ["lower legs", "小腿"], ["waist", "核心"], ["cardio", "有氧"], ["neck", "颈"]];
+  var EQS = [["", "全部器械"], ["body weight", "自重"], ["dumbbell", "哑铃"],
+    ["barbell", "杠铃"], ["cable", "绳索"], ["leverage machine", "固定器械"],
+    ["band", "弹力带"], ["smith machine", "史密斯"], ["kettlebell", "壶铃"],
+    ["weighted", "负重"], ["stability ball", "健身球"], ["ez barbell", "EZ 杠"], ["other", "其他"]];
+  var h = '<div class="ex-pick">' +
+    '<div class="ex-pick-search"><input id="exPickSearch" type="text" autocomplete="off" value="' +
+      esc(st.q) + '" placeholder="搜动作：哑铃卧推 / dumbbell press"></div>' +
+    '<div class="ex-pick-parts" id="exPickParts">' + PARTS.map(function (p) {
+      return '<button class="ex-part' + (p[0] === st.part ? " on" : "") + '" data-pickpart="' + p[0] + '">' + p[1] + "</button>";
+    }).join("") + "</div>" +
+    '<div class="fld ex-pick-eq"><label for="exPickEq">器械</label><select id="exPickEq">' +
+      EQS.map(function (e) { return '<option value="' + e[0] + '">' + e[1] + "</option>"; }).join("") +
+    "</select></div>" +
+    '<div class="ex-pick-hint" id="exPickHint"></div>' +
+    '<div class="ex-pick-list" id="exPickResults"></div>' +
+    '<div class="ex-pick-note">只选完全对应的动作。演示 GIF © Gym visual，选中后按需加载并缓存在本机；没有对应演示就用部位图。</div>' +
+    "</div>";
+  openSheet("选择动作演示", h, null, "关闭");
+
+  function paint() {
+    var list = exSearch(st.q, st.part, st.eq, 40);
+    var total = exSearch(st.q, st.part, st.eq, 100000).length;
+    var hint = document.getElementById("exPickHint");
+    if (!st.q && !st.part && !st.eq) hint.textContent = "输入关键词，或先选一个部位";
+    else if (!list.length) hint.textContent = "没有匹配：试试更短的英文词，或换一个部位";
+    else hint.textContent = "找到 " + total + " 个" + (total > 40 ? "，显示前 40 个，继续输入缩小范围" : "");
+    var box = document.getElementById("exPickResults");
+    if (!box) return;
+    if (!list.length) { box.innerHTML = ""; return; }
+    box.innerHTML = list.map(function (r) {
+      return '<button class="ex-pick-row" data-pickex="' + r.i + '">' +
+        '<span class="ex-pick-tag">' + (EX_PART_ZH[r.b] || "动作") + "</span>" +
+        '<span class="ex-pick-main"><b>' + esc(r.n) + "</b><s>" +
+          (EX_TARGET_ZH[r.t] || esc(r.t || "")) + " · " + (EX_EQ_ZH[r.e] || esc(r.e || "")) +
+        "</s></span><span class=\"chev\">›</span></button>";
+    }).join("");
+  }
+  paint();
+
+  $("#sheetBody").oninput = function (e) {
+    if (e.target.id === "exPickSearch") { st.q = e.target.value; paint(); }
+  };
+  $("#sheetBody").onchange = function (e) {
+    if (e.target.id === "exPickEq") { st.eq = e.target.value; paint(); }
+  };
+  $("#sheetBody").onclick = function (e) {
+    var p = e.target.closest("[data-pickpart]");
+    if (p) {
+      st.part = p.getAttribute("data-pickpart");
+      Array.prototype.forEach.call(document.querySelectorAll("#exPickParts .ex-part"), function (b) {
+        b.classList.toggle("on", b === p);
+      });
+      paint();
+      return;
+    }
+    var row = e.target.closest("[data-pickex]");
+    if (!row) return;
+    var rec = null, id = row.getAttribute("data-pickex");
+    (window.EX_INDEX || []).some(function (r) { if (r.i === id) { rec = r; return true; } });
+    if (!rec) return;
+    ex.gifId = rec.i; ex.gifFile = rec.g; ex.gifName = rec.n;
+    save("plan");
+    exInfoSheet(eid);   /* 直接换回详情；先 closeSheet 的话，它的延时清空会把新内容抹掉 */
+  };
+}
+
 function exInfoSheet(eid) {
   var ex = findEx(eid); if (!ex) return;
   var last = lastRecord(eid, ds());
@@ -2916,6 +3169,61 @@ function exInfoSheet(eid) {
   if (ex.c) h += '<div style="font-size:15px;color:var(--tx2);margin-top:12px;line-height:1.5">' + rich(ex.c) + "</div>";
   if (ex.b) h += '<div style="font-size:13px;color:var(--tx2);margin-top:8px">呼吸：' + esc(ex.b) + "</div>";
   h += "</div></div>";
+
+  /* A：动作演示（完全匹配的默认动作 + 自定义动作自己选的演示） */
+  var gifInfo = gifInfoFor(ex);
+  var isCustom = !EX_BODY[eid];
+  if (gifInfo) {
+    h += '<div class="ex-demo">' +
+      '<div class="ex-demo-tile">' +
+        (gifInfo.local
+          ? '<img id="exGifImg" src="' + gifInfo.local + '" alt="' + esc(ex.n) + ' 演示" loading="lazy">'
+          : '<div class="ex-demo-loading" id="exGifLoading">正在加载演示…</div><img id="exGifImg" alt="' + esc(ex.n) + ' 演示" hidden>') +
+      '</div>' +
+      '<span class="ex-demo-badge">3D 动画演示</span><span class="ex-demo-loop">循环</span>' +
+      '<div class="ex-demo-cap"><span>红色 = 本次主要发力肌群</span><span>© Gym visual</span></div></div>';
+    if (isCustom) {
+      h += '<div class="ex-demo-tools"><button data-gifchange="1">更换演示</button><button data-gifremove="1">移除</button></div>';
+    }
+  } else if (isCustom) {
+    var sugg = exSuggest(ex.n, 3);
+    h += '<div class="sec" style="margin-top:16px"><div class="ex-suggest">' +
+      '<div class="ex-suggest-h">给这个动作找个演示</div>' +
+      (sugg.length
+        ? '<div class="ex-suggest-sub">可能是下面这些，点一下确认</div>' + sugg.map(function (r) {
+            return '<button class="ex-suggest-row" data-usesug="' + r.i + '">' +
+              '<span class="ex-suggest-tag">' + (EX_PART_ZH[r.b] || "动作") + '</span>' +
+              '<span class="ex-suggest-main"><b>' + esc(r.n) + '</b><s>' +
+                (EX_TARGET_ZH[r.t] || esc(r.t || "")) + " · " + (EX_EQ_ZH[r.e] || esc(r.e || "")) +
+              '</s></span><span class="chev">›</span></button>';
+          }).join("")
+        : '<div class="ex-suggest-sub">没自动匹配到，可以手动搜索</div>') +
+      '<button class="btn sec sm" data-pickopen="' + eid + '" style="margin-top:10px">从动作库选择演示</button>' +
+      '<div class="ex-suggest-note">只选完全对应的动作；选中的 GIF 会缓存在本机，不选也能用下面的部位图。</div>' +
+      '</div></div>';
+  } else {
+    h += '<div class="note" style="margin-top:14px">数据集里没有完全对应的演示，这个动作不硬加 GIF；下面用部位图和文字步骤。</div>';
+  }
+
+  /* B：部位图（所有动作都有） */
+  var body = EX_BODY[eid] || BODY_BY_MG[ex.mg] || BODY_BY_MG["核心"];
+  h += '<div class="sec" style="margin-top:16px"><div class="sec-t">锻炼部位</div>' +
+    '<div class="ex-muscle">' +
+      '<div class="ex-body-map">' + bodyMapSVG(body.view, body.primary, body.secondary) + '</div>' +
+      '<div class="ex-muscle-info">' +
+        '<div class="em-row"><span class="em-dot p"></span><div><small>主练</small><b>' + esc(body.p) + '</b></div></div>' +
+        '<div class="em-row"><span class="em-dot s"></span><div><small>协同</small><b>' + esc(body.s) + '</b></div></div>' +
+        '<div class="em-note">红色 = 主练 · 橙色 = 协同</div>' +
+      '</div>' +
+    '</div></div>';
+
+  if (EX_REHAB[eid]) {
+    h += '<div class="sec" style="margin-top:16px"><div class="ex-rehab">' +
+      '<div class="ex-rehab-h"><span class="ex-rehab-badge">功能性 · 康复</span><b>可以改善</b></div><ul>' +
+      EX_REHAB[eid].map(function (x) { return "<li>" + esc(x) + "</li>"; }).join("") + '</ul></div></div>';
+  }
+  h += '<div class="ex-source">' + (gifInfo ? "动作演示 © Gym visual · 数据集 hasaneyldrm/exercises-dataset；" : "") +
+    "部位示意图来自 react-native-body-highlighter（MIT）。</div>";
 
   /* 历史曲线 */
   var hist = [];
@@ -2962,6 +3270,24 @@ function exInfoSheet(eid) {
     h += "</div></div>";
   }
   openSheet("动作详情", h, null, "关闭");
+  if (gifInfo && gifInfo.remote) loadRemoteGif(gifInfo.id, gifInfo.file);
+  if (isCustom) {
+    $("#sheetBody").onclick = function (e) {
+      var u = e.target.closest("[data-usesug]");
+      if (u) { applyExGif(eid, u.getAttribute("data-usesug")); return; }
+      if (e.target.closest("[data-pickopen]") || e.target.closest("[data-gifchange]")) {
+        openExPicker(eid); return;
+      }
+      if (e.target.closest("[data-gifremove]")) {
+        var x = findEx(eid);
+        if (x) {
+          x.gifId = null; x.gifFile = null; x.gifName = null;
+          save("plan");
+          exInfoSheet(eid);
+        }
+      }
+    };
+  }
 }
 
 /* ---------- 计划编辑：加 / 改 / 排序 / 删 ----------
@@ -3147,18 +3473,12 @@ function nutriSheet(date, focus) {
     h += '<div class="np-row sum"><span>合计</span><b>' + Math.round(p0 + dP) + " g · " + Math.round(k0 + dK) + " kcal</b></div>";
     return h;
   }
-  function numCard(f, label, sub, unit, id, value, imode, quick) {
-    var h = '<div class="num-card"><div class="num-row">' +
+  function numCard(f, label, sub, unit, id, value, imode) {
+    return '<div class="num-card"><div class="num-row">' +
       '<span class="num-ic' + (f === "k" ? " kcal" : "") + '">' + (f === "p" ? EGG : FIRE) + "</span>" +
       '<span class="num-lb"><b>' + label + "</b><s>" + sub + "</s></span>" +
       '<input class="num-inp" id="' + id + '" type="text" inputmode="' + imode + '" placeholder="0" value="' + value + '" autocomplete="off">' +
-      '<span class="num-unit">' + unit + "</span></div>";
-    if (quick && quick.length) {
-      h += '<div class="num-quick">' + quick.map(function (v) {
-        return '<button class="qb" data-nquick="' + f + '" data-v="' + v + '">+' + v + (f === "p" ? "g" : "") + "</button>";
-      }).join("") + "</div>";
-    }
-    return h + "</div>";
+      '<span class="num-unit">' + unit + "</span></div></div>";
   }
   function html() {
     var v = cur(), p0 = num(v.p), k0 = num(v.k), h = "";
@@ -3166,12 +3486,12 @@ function nutriSheet(date, focus) {
       '<button data-nm="add" class="' + (mode === "add" ? "on" : "") + '">加这一顿</button>' +
       '<button data-nm="set" class="' + (mode === "set" ? "on" : "") + '">改成总数</button></div>';
     if (mode === "add") {
-      h += numCard("p", "蛋白", "这次吃了多少克", "g", "nP", "", "decimal", [20, 30, 40, 50]);
-      h += numCard("k", "热量", "这顿大概多少千卡", "kcal", "nK", "", "numeric", [300, 500, 800]);
+      h += numCard("p", "蛋白", "这次吃了多少克", "g", "nP", "", "decimal");
+      h += numCard("k", "热量", "这顿大概多少千卡", "kcal", "nK", "", "numeric");
       h += '<div class="num-prev" id="nPrev">' + previewLine(p0, k0, 0, 0) + "</div>";
     } else {
-      h += numCard("p", "蛋白总数", "直接覆盖今天的数", "g", "nP", String(Math.round(p0)), "decimal", []);
-      h += numCard("k", "热量总数", "直接覆盖今天的数", "kcal", "nK", String(Math.round(k0)), "numeric", []);
+      h += numCard("p", "蛋白总数", "直接覆盖今天的数", "g", "nP", String(Math.round(p0)), "decimal");
+      h += numCard("k", "热量总数", "直接覆盖今天的数", "kcal", "nK", String(Math.round(k0)), "numeric");
       h += '<div class="num-prev" id="nPrev"><div class="np-row"><span>改成 ' + dl + ' 的总数</span>' +
         "<b>" + Math.round(p0) + " g · " + Math.round(k0) + " kcal</b></div></div>";
     }
@@ -3193,17 +3513,6 @@ function nutriSheet(date, focus) {
 
   sheetRefresh = function () { return html(); };
   $("#sheetBody").onclick = function (e) {
-    var q = e.target.closest("[data-nquick]");
-    if (q) {
-      if (mode !== "add") return;
-      var f = q.getAttribute("data-nquick"), v = num(q.getAttribute("data-v"));
-      var inp = $("#" + (f === "p" ? "nP" : "nK")); if (!inp) return;
-      inp.value = String(Math.round(num(inp.value) + v));
-      var oo = D.nutri[date] || {}, pv = $("#nPrev");
-      if (pv) pv.innerHTML = previewLine(num(oo.p), num(oo.k), num($("#nP").value), num($("#nK").value));
-      vibrate(10);
-      return;
-    }
     var b = e.target.closest("[data-nm]"); if (!b) return;
     mode = b.getAttribute("data-nm");
     refreshSheet();
@@ -3405,13 +3714,16 @@ function mealSheetHTML(dr) {
   /* 常吃：只放你自己添加的 */
   var mine = foodsMine();
   h += '<div class="sec" style="margin:16px 0 10px"><div class="sec-t">常吃<span class="sec-sub">你自己加的</span>' +
-    (mine.length || U.foodMg ? '<span class="r" data-fmg="1">' + (U.foodMg ? "完成" : "管理") + "</span>" : "") + "</div>";
+    (mine.length && !U.foodMg ? '<span class="r" data-fmg="1">管理</span>' : "") + "</div>";
   if (U.foodMg) {
-    h += '<div class="note" style="margin:0 0 10px">管理模式：点一个食物进去，可以改数字，也可以删掉它。</div>';
+    h += '<div class="manage-bar">' +
+      '<span class="mb-ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20h4L19 9a2.5 2.5 0 0 0-3.5-3.5L4.5 16.5 4 20z"/><path d="M13.5 7.5l3.5 3.5"/></svg></span>' +
+      '<span>管理模式 · 点一个食物修改或删除</span>' +
+      '<button data-fmg="1">完成</button></div>';
   }
   if (mine.length) {
     h += '<div class="food-grid">';
-    mine.forEach(function (f) { h += foodChipHTML(f, mealHas(dr, f.id)); });
+    mine.forEach(function (f) { h += foodChipHTML(f, mealHas(dr, f.id), true); });
     h += "</div>";
   } else {
     h += '<div class="food-empty"><b>还没有自己的常吃</b>点下面「新增常吃」加一样，以后进来点一下就能记。</div>';
@@ -3419,24 +3731,37 @@ function mealSheetHTML(dr) {
   h += '<div class="pad" style="margin-top:10px"><button class="btn sec sm" data-mfnew="1">+ 新增常吃</button></div>';
   h += "</div>";
 
-  /* 全部：按分类，一次只显示一类，别再铺满一整屏 */
-  var cat = U.foodCat;
-  if (!foodsByCat(cat).length) {
-    for (var ci = 0; ci < FOOD_CATS.length; ci++) {
-      if (foodsByCat(FOOD_CATS[ci][0]).length) { cat = FOOD_CATS[ci][0]; break; }
-    }
-    U.foodCat = cat;
-  }
-  h += '<div class="sec" style="margin:18px 0 0"><div class="sec-t">全部食物</div>';
+  /* 全部：固定高度的小窗口，里面默认把所有分类串起来上下滑；
+     上面的分类胶囊只是筛子，不改变窗口高度。
+     管理模式也保留全部食物：点任意一个都能编辑；常吃 chip 带铅笔，
+     全部食物不带，避免满屏小铅笔。 */
+  var cat = U.foodCat || "all";
+  if (cat !== "all" && !foodsByCat(cat).length) cat = "all";
+  U.foodCat = cat;
+  h += '<div class="sec" style="margin:18px 0 0"><div class="sec-t">全部食物<span class="sec-sub">' +
+    (U.foodMg ? "点任意食物编辑" : "上下滑动查看") + '</span></div>';
   h += '<div class="cat-chips">';
+  h += '<button class="cat-chip' + (cat === "all" ? " on" : "") + '" data-mc="all">全部</button>';
   FOOD_CATS.forEach(function (c) {
     var n = foodsByCat(c[0]).length;
     if (!n) return;
     h += '<button class="cat-chip' + (c[0] === cat ? " on" : "") + '" data-mc="' + c[0] + '">' + c[1] + "</button>";
   });
   h += "</div>";
-  h += '<div class="food-grid">';
-  foodsByCat(cat).forEach(function (f) { h += foodChipHTML(f, mealHas(dr, f.id)); });
+  h += '<div class="all-foods-window" id="allFoodsWindow">';
+  if (cat === "all") {
+    FOOD_CATS.forEach(function (c) {
+      var arr = foodsByCat(c[0]);
+      if (!arr.length) return;
+      h += '<div class="food-cat-h">' + c[1] + '</div><div class="food-grid">';
+      arr.forEach(function (f) { h += foodChipHTML(f, mealHas(dr, f.id)); });
+      h += "</div>";
+    });
+  } else {
+    h += '<div class="food-grid">';
+    foodsByCat(cat).forEach(function (f) { h += foodChipHTML(f, mealHas(dr, f.id)); });
+    h += "</div>";
+  }
   h += "</div></div>";
 
   h += '<div class="meal-total">本顿合计 <b>' + tot.k + "</b> kcal · <b>" + tot.p + "</b> g 蛋白</div>";
@@ -3446,12 +3771,16 @@ function mealSheetHTML(dr) {
 
 /* 「管理常吃」模式下，chip 不再往这一顿里加东西，改成点进编辑页（那里有删除）。
    两种模式下用的是不同的属性名，所以不会串。 */
-function foodChipHTML(f, on) {
+function foodChipHTML(f, on, mark) {
   var mg = U.foodMg;
-  return '<button class="food' + (on ? " on" : "") + (mg ? " mg" : "") + '"' +
+  var marked = mg && mark;
+  var edit = marked
+    ? '<i class="food-edit" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20h4L19 9a2.5 2.5 0 0 0-3.5-3.5L4.5 16.5 4 20z"/><path d="M13.5 7.5l3.5 3.5"/></svg></i>'
+    : "";
+  return '<button class="food' + (on ? " on" : "") + (marked ? " mg" : "") + '"' +
     (mg ? ' data-fme="' + f.id + '"' : ' data-mf="' + f.id + '"') + ">" +
-    (mg ? '<i class="food-x">✕</i>' : "") +
-    esc(f.n) + "<s>" + Math.round(num(f.k)) + "</s></button>";
+    edit + '<span class="food-n">' + esc(f.n) + "</span>" +
+    "<s>" + Math.round(num(f.k)) + "</s></button>";
 }
 
 /* ---------- 提交 ---------- */
@@ -3568,7 +3897,12 @@ function foodEditSheet(id, after) {
   }).join("") + "</select></div>";
   h += "</div>";
   h += '<div class="note">按你平时吃的那一份填就行，不用称重。以后点一下就是这一份。</div>';
-  if (!isNew) h += '<div class="pad" style="margin-top:14px"><button class="btn danger sm" data-fd="del">删掉这个食物</button></div>';
+  if (!isNew) {
+    h += '<div class="card" style="margin-top:16px"><div class="row del-row" data-fd="del">' +
+      '<span class="del-ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M4.5 7h15M9 7V4.8h6V7M6.5 7l.8 12h9.4l.8-12"/></svg></span>' +
+      '<div class="rl"><div class="rt">删除这个食物</div><div class="rs">只会从常吃里移除，已记下的饮食不受影响</div></div>' +
+      "</div></div>";
+  }
 
   openSheet(isNew ? "新增常吃" : "编辑常吃", h, function () {
     var nm = $("#fdN").value.replace(/^\s+|\s+$/g, "");
@@ -3585,8 +3919,25 @@ function foodEditSheet(id, after) {
     return null;
   }, isNew ? "添加" : "保存");
 
+  var delArmed = false, delT = null;
   $("#sheetBody").onclick = function (e) {
     var b = e.target.closest("[data-fd]"); if (!b) return;
+    if (!delArmed) {
+      delArmed = true;
+      b.classList.add("armed");
+      var rt = b.querySelector(".rt"), rs = b.querySelector(".rs");
+      if (rt) rt.textContent = "再点一次确认删除";
+      if (rs) rs.textContent = "只会从常吃里移除，已记下的饮食不受影响";
+      clearTimeout(delT);
+      delT = setTimeout(function () {
+        delArmed = false;
+        b.classList.remove("armed");
+        if (rt) rt.textContent = "删除这个食物";
+        if (rs) rs.textContent = "只会从常吃里移除，已记下的饮食不受影响";
+      }, 3000);
+      return;
+    }
+    clearTimeout(delT);
     D.foods = D.foods.filter(function (x) { return x.id !== f.id; });
     save("foods");
     toast("已删除");
@@ -3760,54 +4111,255 @@ function settingsSheet() {
 /* ---------- 目标（从设置里单独开一层） ---------- */
 function goalSheet() {
   var s = D.settings;
+  var phase = s.phase === "maintain" || s.phase === "bulk" ? s.phase : "cut";
+  var intensity = phase === "maintain" ? 0 : (Math.abs(num(s.phaseAdjust)) || (phase === "bulk" ? 300 : 400));
+  var sex = s.sex === "female" ? "female" : "male";
 
-  function fld(label, id, val, step) {
-    return '<div class="fld"><label for="' + id + '">' + label + "</label>" +
-      '<input class="num" type="number" inputmode="decimal" id="' + id + '" value="' + val + '" step="' + step + '"></div>';
-  }
+  var ACTIVITIES = [
+    [1.2, "久坐 · 几乎不运动"],
+    [1.375, "轻度 · 每周 1–3 练"],
+    [1.55, "中度 · 每周 3–5 练"],
+    [1.725, "高强度 · 每周 6–7 练"],
+    [1.9, "极高 · 体力工作 / 一天两练"]
+  ];
+  var ACT_NAME = { "1.2": "久坐", "1.375": "轻度", "1.55": "中度", "1.725": "高强度", "1.9": "极高" };
+
   function intOr(v, d) { var n = parseInt(v, 10); return isNaN(n) ? d : n; }
   function numOr(v, d) { var n = parseFloat(v); return isNaN(n) ? d : n; }
+  function fld(label, id, val, step, unit) {
+    return '<div class="fld"><label for="' + id + '">' + label + "</label>" +
+      '<input class="num" type="number" inputmode="decimal" id="' + id + '" value="' + val + '" step="' + step + '">' +
+      (unit ? '<span class="goal-unit">' + unit + "</span>" : "") + "</div>";
+  }
+  function initBody() {
+    return {
+      h: num(s.bodyHeight) || 181,
+      w: num(s.bodyWeight) || 70,
+      age: num(s.bodyAge) || 20,
+      act: num(s.activity) || 1.55,
+      targetW: num(s.weightTarget) || 78
+    };
+  }
+  function readBody() {
+    var b = initBody();
+    return {
+      h: clamp(numOr($("#goalH").value, b.h), 120, 230),
+      w: clamp(numOr($("#goalW").value, b.w), 30, 250),
+      age: clamp(numOr($("#goalAge").value, b.age), 12, 90),
+      act: numOr($("#goalAct").value, b.act),
+      targetW: clamp(numOr($("#goalWTarget").value, b.targetW), 30, 200)
+    };
+  }
+  function calcVals(b) {
+    var bmr = 10 * b.w + 6.25 * b.h - 5 * b.age + (sex === "male" ? 5 : -161);
+    var tdee = bmr * b.act;
+    var adj = phase === "cut" ? -intensity : phase === "bulk" ? intensity : 0;
+    var daily = tdee + adj;
+    return { bmr: bmr, tdee: tdee, adj: adj, daily: daily, train: daily + 100, rest: daily - 100, protein: Math.round(b.w * 1.8) };
+  }
+  function signed(n) {
+    if (n > 0) return "+" + Math.round(n);
+    if (n < 0) return "−" + Math.round(-n);
+    return "0";
+  }
+  function rangeSpec() {
+    if (phase === "cut") return { min: 200, max: 600, val: intensity || 400 };
+    if (phase === "bulk") return { min: 100, max: 500, val: intensity || 300 };
+    return { min: 0, max: 0, val: 0 };
+  }
+  function phasePillText() {
+    if (phase === "cut") return "减脂 −" + Math.round(intensity);
+    if (phase === "bulk") return "增肌 +" + Math.round(intensity);
+    return "维持";
+  }
+  function render() {
+    var b = readBody(), c = calcVals(b);
+    var daily = Math.round(c.daily), train = Math.round(c.train), rest = Math.round(c.rest);
+    $("#goalDaily").textContent = daily;
+    $("#goalTrain").textContent = train;
+    $("#goalRest").textContent = rest;
+    $("#goalBmr").textContent = Math.round(c.bmr) + " kcal";
+    $("#goalTdee").textContent = Math.round(c.tdee) + " kcal";
+    $("#goalAdj").textContent = signed(c.adj) + " kcal";
+    $("#goalProtein").textContent = c.protein + " g";
+    $("#goalPhasePill").textContent = phasePillText();
 
-  function html() {
-    var train = Math.round(s.tdee - s.deficitTrain);
-    var rest = Math.round(s.tdee - s.deficitRest);
-    var h = '<div class="goal-sum">' +
-      '<div class="gs-item"><b>' + train + '</b><span>训练日吃 · kcal</span></div>' +
-      '<div class="gs-item"><b>' + rest + '</b><span>休息日吃 · kcal</span></div></div>';
+    var intLabel = $("#goalIntLabel"), intVal = $("#goalIntVal");
+    var scale = $("#goalIntScale"), maint = $("#goalMaintainNote"), rin = $("#goalInt");
+    if (phase === "maintain") {
+      intLabel.textContent = "目标强度";
+      intVal.textContent = "0 kcal";
+      intVal.style.color = "var(--tx3)";
+      rin.disabled = true;
+      rin.min = 0; rin.max = 0; rin.value = 0;
+      scale.hidden = true;
+      maint.hidden = false;
+      rin.style.setProperty("--fill", "0%");
+    } else {
+      var spec = rangeSpec();
+      intLabel.textContent = phase === "cut" ? "热量缺口" : "热量盈余";
+      intVal.textContent = (phase === "cut" ? "−" : "+") + Math.round(intensity) + " kcal";
+      intVal.style.color = "var(--accent)";
+      rin.disabled = false;
+      rin.min = spec.min; rin.max = spec.max; rin.step = 50;
+      if (num(rin.value) !== intensity) rin.value = spec.val;
+      scale.hidden = false;
+      maint.hidden = true;
+      var fill = (intensity - spec.min) / (spec.max - spec.min) * 100;
+      rin.style.setProperty("--fill", clamp(fill, 0, 100).toFixed(1) + "%");
+    }
 
-    h += '<div class="sec" style="margin-top:18px"><div class="sec-t">身体</div><div class="card">';
-    h += fld("目标体重（kg）", "stW", s.weightTarget, "0.5");
-    h += fld("每日蛋白（g）", "stP", s.proteinTarget, "5");
+    var actName = ACT_NAME[String(b.act)] || "";
+    var sexTxt = sex === "male" ? "+ 5" : "− 161";
+    var formula = "BMR = 10×" + Math.round(b.w) + " + 6.25×" + Math.round(b.h) + " − 5×" + Math.round(b.age) + " " + sexTxt +
+      " = " + Math.round(c.bmr) + " kcal<br>TDEE = BMR × " + b.act + "（" + actName + "） = " + Math.round(c.tdee) + " kcal";
+    if (phase === "cut") formula += "<br>每日目标 = TDEE − " + Math.round(intensity) + " = " + daily + " kcal";
+    else if (phase === "bulk") formula += "<br>每日目标 = TDEE + " + Math.round(intensity) + " = " + daily + " kcal";
+    else formula += "<br>每日目标 = TDEE = " + daily + " kcal";
+    $("#goalFormula").innerHTML = formula;
+  }
+  function syncAdv() {
+    var b = readBody(), c = calcVals(b);
+    $("#advT").value = Math.round(c.tdee);
+    $("#advDT").value = Math.round(c.tdee - c.train);
+    $("#advDR").value = Math.round(c.tdee - c.rest);
+    $("#advP").value = c.protein;
+    $("#advRest").value = s.defaultRest;
+  }
+
+  function build() {
+    var b = initBody(), c = calcVals(b);
+    var spec = rangeSpec();
+    var h = '<div class="note" style="padding-bottom:12px">按 Mifflin-St Jeor 自动算；改任何一项，下面实时更新。</div>';
+
+    h += '<div class="seg" id="goalPhaseSeg">' +
+      [["cut", "减脂"], ["maintain", "维持"], ["bulk", "增肌"]].map(function (x) {
+        return '<button data-gphase="' + x[0] + '" class="' + (phase === x[0] ? "on" : "") + '">' + x[1] + "</button>";
+      }).join("") + "</div>";
+
+    h += '<div class="sec" style="margin-top:16px"><div class="sec-t">身体数据</div><div class="card">';
+    h += '<div class="fld"><label>性别</label><div class="goal-sex" id="goalSex">' +
+      '<button data-gsex="male" class="' + (sex === "male" ? "on" : "") + '">男</button>' +
+      '<button data-gsex="female" class="' + (sex === "female" ? "on" : "") + '">女</button></div></div>';
+    h += fld("身高", "goalH", b.h, "1", "cm");
+    h += fld("体重", "goalW", b.w, "0.1", "kg");
+    h += fld("年龄", "goalAge", b.age, "1", "岁");
+    h += '<div class="fld"><label for="goalAct">日常活动量</label><select id="goalAct">' +
+      ACTIVITIES.map(function (a) {
+        return '<option value="' + a[0] + '"' + (Math.abs(num(b.act) - a[0]) < 0.001 ? " selected" : "") + ">" + a[1] + "</option>";
+      }).join("") + "</select></div>";
+    h += fld("目标体重", "goalWTarget", b.targetW, "0.5", "kg");
     h += "</div></div>";
 
-    h += '<div class="sec"><div class="sec-t">热量</div><div class="card">';
-    h += fld("每日总消耗（kcal）", "stT", s.tdee, "50");
-    h += fld("训练日缺口（kcal）", "stDT", s.deficitTrain, "50");
-    h += fld("休息日缺口（kcal）", "stDR", s.deficitRest, "50");
-    h += "</div></div>";
+    h += '<div class="sec"><div class="sec-t">计算结果 <span class="goal-auto">自动 · 可手改</span></div>';
+    h += '<div class="goal-result">' +
+      '<div class="goal-rc-top"><span class="goal-phase-pill" id="goalPhasePill">' + phasePillText() + '</span><span class="goal-rc-label">每日目标摄入</span></div>' +
+      '<div class="goal-big"><b id="goalDaily">' + Math.round(c.daily) + '</b><span>kcal</span></div>' +
+      '<div class="goal-split">' +
+        '<div><span>训练日</span><b id="goalTrain">' + Math.round(c.train) + '</b><em>kcal</em></div>' +
+        '<div><span>休息日</span><b id="goalRest">' + Math.round(c.rest) + '</b><em>kcal</em></div>' +
+      '</div>' +
+      '<div class="goal-intensity">' +
+        '<div class="goal-int-row"><span id="goalIntLabel">' + (phase === "cut" ? "热量缺口" : phase === "bulk" ? "热量盈余" : "目标强度") + '</span>' +
+          '<b id="goalIntVal">' + (phase === "maintain" ? "0 kcal" : (phase === "cut" ? "−" : "+") + Math.round(intensity) + " kcal") + '</b></div>' +
+        '<input type="range" id="goalInt" min="' + spec.min + '" max="' + spec.max + '" step="50" value="' + spec.val + '"' + (phase === "maintain" ? " disabled" : "") + '>' +
+        '<div class="goal-int-scale" id="goalIntScale"' + (phase === "maintain" ? " hidden" : "") + '><span>温和</span><span>标准</span><span>激进</span></div>' +
+        '<div class="goal-maintain-note" id="goalMaintainNote"' + (phase === "maintain" ? "" : " hidden") + '>维持期：按 TDEE 吃，不加不减；训练日 / 休息日只做 ±100 的分配。</div>' +
+      '</div>' +
+      '<div class="goal-kv">' +
+        '<div><span>基础代谢 BMR</span><b id="goalBmr">' + Math.round(c.bmr) + ' kcal</b></div>' +
+        '<div><span>每日总消耗 TDEE</span><b id="goalTdee">' + Math.round(c.tdee) + ' kcal</b></div>' +
+        '<div><span>阶段调整</span><b id="goalAdj">' + signed(c.adj) + ' kcal</b></div>' +
+        '<div><span>蛋白目标 · 1.8 g/kg</span><b id="goalProtein">' + c.protein + ' g</b></div>' +
+      '</div>' +
+    '</div>';
+    h += '<div class="goal-formula" id="goalFormula"></div></div>';
 
-    h += '<div class="sec"><div class="sec-t">训练</div><div class="card">';
-    h += fld("默认组间休息（秒）", "stR", s.defaultRest, "15");
-    h += "</div></div>";
+    h += '<div class="sec" style="margin-top:16px"><div class="card"><div class="row goal-adv-row" id="goalAdvToggle">' +
+      '<div class="rl"><div class="rt">高级 · 手动覆盖</div><div class="rs">打开后，保存会以这里的数值为准</div></div>' +
+      '<span class="chev">›</span></div></div></div>';
+    h += '<div id="goalAdvBox" hidden><div class="sec"><div class="card">' +
+      fld("每日总消耗（kcal）", "advT", Math.round(c.tdee), "50") +
+      fld("训练日缺口（kcal）", "advDT", Math.round(c.tdee - c.train), "50") +
+      fld("休息日缺口（kcal）", "advDR", Math.round(c.tdee - c.rest), "50") +
+      fld("每日蛋白（g）", "advP", c.protein, "5") +
+      fld("默认组间休息（秒）", "advRest", s.defaultRest, "15") +
+      '</div><div class="pad" style="margin-top:10px"><button class="btn sec sm" id="goalSync">按计算结果填入</button></div></div></div>';
 
-    h += '<div class="note">蛋白建议 1.6–2.2 g/kg：你 70kg → 112–155 g。<br>' +
-      "总消耗 = 基础代谢 + 日常活动 + 训练。缺口越大掉得越快，但别把脂肪压到 55 g 以下。<br>" +
-      "训练日 / 休息日由 App 按循环自动挑，饮食页也能手动切。</div>";
+    h += '<div class="note">蛋白按 1.8 g/kg 算；建议 1.6–2.2 g/kg。训练日 +100 / 休息日 −100，平均等于阶段目标。<br>' +
+      "缺口为正表示少吃；增肌时缺口为负，表示多吃。</div>";
     return h;
   }
 
-  openSheet("目标", html(), function () {
-    s.weightTarget = clamp(numOr($("#stW").value, DEFAULT_SETTINGS.weightTarget), 30, 200);
-    s.proteinTarget = clamp(intOr($("#stP").value, DEFAULT_SETTINGS.proteinTarget), 30, 400);
-    s.tdee = clamp(intOr($("#stT").value, DEFAULT_SETTINGS.tdee), 800, 8000);
-    s.deficitTrain = clamp(intOr($("#stDT").value, DEFAULT_SETTINGS.deficitTrain), 0, 2000);
-    s.deficitRest = clamp(intOr($("#stDR").value, DEFAULT_SETTINGS.deficitRest), 0, 2000);
-    s.defaultRest = clamp(intOr($("#stR").value, DEFAULT_SETTINGS.defaultRest), 0, 600);
+  openSheet("目标", build(), function () {
+    var b = readBody(), c = calcVals(b);
+    var adv = !$("#goalAdvBox").hidden;
+    var tdee = adv ? intOr($("#advT").value, Math.round(c.tdee)) : Math.round(c.tdee);
+    var dt = adv ? intOr($("#advDT").value, Math.round(c.tdee - c.train)) : Math.round(c.tdee - c.train);
+    var dr = adv ? intOr($("#advDR").value, Math.round(c.tdee - c.rest)) : Math.round(c.tdee - c.rest);
+    var protein = adv ? intOr($("#advP").value, c.protein) : c.protein;
+    var rest = adv ? intOr($("#advRest").value, s.defaultRest) : s.defaultRest;
+
+    s.sex = sex;
+    s.bodyHeight = Math.round(b.h);
+    s.bodyWeight = Math.round(b.w * 10) / 10;
+    s.bodyAge = Math.round(b.age);
+    s.activity = b.act;
+    s.phase = phase;
+    s.phaseAdjust = phase === "maintain" ? 0 : Math.round(intensity);
+    s.weightTarget = Math.round(b.targetW * 10) / 10;
+    s.tdee = clamp(tdee, 800, 8000);
+    s.deficitTrain = clamp(dt, -2000, 2000);
+    s.deficitRest = clamp(dr, -2000, 2000);
+    s.proteinTarget = clamp(protein, 30, 400);
+    s.defaultRest = clamp(rest, 0, 600);
     save("settings");
     toast("目标已保存");
     settingsSheet();          /* 存完回到设置那一层 */
     return "keep";
   }, "保存");
+
+  $("#sheetBody").oninput = function (e) {
+    if (e.target.id === "goalInt") intensity = parseInt(e.target.value, 10) || 0;
+    render();
+  };
+  $("#sheetBody").onchange = function (e) {
+    if (e.target.id === "goalAct") render();
+  };
+  $("#sheetBody").onclick = function (e) {
+    var pBtn = e.target.closest("#goalPhaseSeg [data-gphase]");
+    if (pBtn) {
+      phase = pBtn.getAttribute("data-gphase");
+      intensity = phase === "cut" ? 400 : phase === "bulk" ? 300 : 0;
+      Array.prototype.forEach.call(document.querySelectorAll("#goalPhaseSeg button"), function (b) {
+        b.classList.toggle("on", b === pBtn);
+      });
+      render();
+      return;
+    }
+    var sBtn = e.target.closest("#goalSex [data-gsex]");
+    if (sBtn) {
+      sex = sBtn.getAttribute("data-gsex");
+      Array.prototype.forEach.call(document.querySelectorAll("#goalSex button"), function (b) {
+        b.classList.toggle("on", b === sBtn);
+      });
+      render();
+      return;
+    }
+    if (e.target.closest("#goalAdvToggle")) {
+      var box = $("#goalAdvBox"), row = $("#goalAdvToggle");
+      var open = box.hidden;
+      if (open) syncAdv();       /* 打开时先按当前计算结果填好，避免拿旧数值覆盖 */
+      box.hidden = !open;
+      row.classList.toggle("goal-adv-open", open);
+      return;
+    }
+    if (e.target.closest("#goalSync")) {
+      syncAdv();
+      return;
+    }
+  };
+  syncAdv();
 }
 
 /* ---------- 外观 ----------
