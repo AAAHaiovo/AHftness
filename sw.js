@@ -1,13 +1,13 @@
 /* Service Worker —— 让 App 离线也能用
    策略：安装时把静态文件全部缓存；之后优先走缓存，后台悄悄更新。 */
-var CACHE = "fitness-v25";
+var CACHE = "fitness-v26";
 var ASSETS = [
   "./",
   "./index.html",
-  "./style.css?v=25",
-  "./app.js?v=25",
-  "./exercise-index.js?v=25",
-  "./body-paths.js?v=25",
+  "./style.css?v=26",
+  "./app.js?v=26",
+  "./exercise-index.js?v=26",
+  "./body-paths.js?v=26",
   "./manifest.webmanifest",
   "./icons/icon-180.png",
   "./icons/icon-192.png",

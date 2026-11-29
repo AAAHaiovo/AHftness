@@ -259,7 +259,7 @@ function warmDesc(name) {
   return "";
 }
 function openWarmDetail(name) {
-  var wd = WARM_DETAILS[name];
+  var wd = warmInfo(name);
   var desc = warmDesc(name);
   var h = "";
   if (!wd) {
@@ -306,12 +306,12 @@ function openWarmDetail(name) {
 
   if (wd.rehab && wd.rehab.length) {
     h += '<div class="sec" style="margin-top:16px"><div class="ex-rehab">' +
-      '<div class="ex-rehab-h"><span class="ex-rehab-badge">功能性 · 康复</span><b>可以改善</b></div><ul>' +
+      '<div class="ex-rehab-h"><span class="ex-rehab-badge">功能性 / 适用</span><b>可以改善</b></div><ul>' +
       wd.rehab.map(function (x) { return "<li>" + esc(x) + "</li>"; }).join("") + '</ul></div></div>';
   }
 
   h += '<div class="ex-source">' + (wd.gif ? "动作演示 © Gym visual · 数据集 hasaneyldrm/exercises-dataset；" : "") +
-    "部位示意图来自 react-native-body-highlighter（MIT）。</div>";
+    "部位示意图来自 react-native-body-highlighter（MIT）。<br>肌肉与功能性按运动解剖 / 康复与体能资料（Physiopedia、ACE、JOSPT、Mount Sinai 等）整理。</div>";
   openSheet("热身详情", h, null, "关闭");
 }
 
@@ -442,7 +442,9 @@ var U = {                       // 界面状态（不持久化）
   foodCat: "all",               // 「全部食物」里选中的分类（all = 全部）
   planDay: null,                // 计划页顶部选中的那一天（d1–d4 / rest）
   pickedDay: null,              // 「换一天」选的训练日；还没真正开始训练时不写 logs
-  calPickYear: null             // 日历长按年月时，选择器里的年份
+  calPickYear: null,            // 日历长按年月时，选择器里的年份
+  warmOpen: false,              // 训练页「热身」是否展开（看详情回来还保持展开）
+  warmAfterOpen: false          // 训练页「训练后拉伸」是否展开
 };
 
 var READY = false;
@@ -885,6 +887,8 @@ function toast(msg, cls) {
    7. 弹层
    ============================================================ */
 var sheetOnDone = null;
+/* 顶部「取消」的替身：预览演示时点取消 = 退回动作库，而不是直接关掉整个弹层。 */
+var sheetOnCancel = null;
 /* 弹层内部原地重绘用的。加/删/排序动作后要刷新列表，但不想把弹层关掉重开。 */
 var sheetRefresh = null;
 /* 关闭时有一段 300ms 的等待（等下滑动画走完再清空内容）。
@@ -907,6 +911,7 @@ function openSheet(title, bodyHTML, onDone, doneLabel) {
   sb.onclick = null;          /* 清掉上一个弹层挂的处理函数，避免串台 */
   sb.oninput = null;          /* 同理。营养弹层用 oninput 做实时预览，不清会跟到下一个弹层 */
   sheetRefresh = null;        /* 同理，别让上一个弹层的重绘函数跟过来 */
+  sheetOnCancel = null;
   sb.scrollTop = 0;
   sb.innerHTML = bodyHTML;
   /* 已经从底部弹着的时候再开一层（比如记一顿 → 编辑常吃），
@@ -933,7 +938,12 @@ function closeSheet() {
     $("#sheetBody").innerHTML = "";
   }, 300);
   sheetOnDone = null;
+  sheetOnCancel = null;
+  /* 关弹层时保留当前页面的滚动位置：
+     比如在训练页看热身详情，关掉后还在原来那一截，不会跳回顶部。 */
+  var v = $("#view"), y = v ? v.scrollTop : 0;
   render();
+  if (v) v.scrollTop = y;
 }
 function lightbox(src) {
   $("#lbImg").src = src;
@@ -1191,19 +1201,28 @@ function viewTrain() {
   /* 热身（未开始时折叠）：每次必做的 + 当天专项 + 递增热身组 */
   if (!isToday) {
     var wItems = warmArr("common").concat(warmArr(day.id), warmArr("ramp"));
-    h += '<div class="sec"><div class="sec-t">热身 <span class="r" data-act="togWarm" id="warmTog">展开</span></div>';
-    h += '<div class="card" id="warmCard" hidden>' + wItems.map(function (w) { return warmRowHTML(w); }).join("") + "</div></div>";
+    h += '<div class="sec"><div class="sec-t">热身 <span class="r" data-act="togWarm" id="warmTog">' + (U.warmOpen ? "收起" : "展开") + '</span></div>';
+    h += '<div class="card" id="warmCard"' + (U.warmOpen ? "" : " hidden") + '>' +
+      (wItems.length ? wItems.map(function (w) { return warmRowHTML(w); }).join("") : '<div class="row"><div class="rl"><div class="rs">这一组还没有热身动作</div></div></div>') +
+      '<div class="row" data-act="addWarmFromTrain" data-k="' + esc(day.id) + '"><div class="rl"><div class="rt" style="font-size:15px;color:var(--blue)">＋ 添加热身动作</div></div><span class="chev">›</span></div>' +
+      "</div></div>";
     var wAfter = warmArr("after");
-    if (wAfter.length) {
-      h += '<div class="sec"><div class="sec-t">训练后拉伸 <span class="r" data-act="togWarm2" id="warmTog2">展开</span></div>';
-      h += '<div class="card" id="warmCard2" hidden>' + wAfter.map(function (w) { return warmRowHTML(w); }).join("") + "</div></div>";
-    }
+    h += '<div class="sec"><div class="sec-t">训练后拉伸 <span class="r" data-act="togWarm2" id="warmTog2">' + (U.warmAfterOpen ? "收起" : "展开") + '</span></div>';
+    h += '<div class="card" id="warmCard2"' + (U.warmAfterOpen ? "" : " hidden") + '>' +
+      (wAfter.length ? wAfter.map(function (w) { return warmRowHTML(w); }).join("") : '<div class="row"><div class="rl"><div class="rs">还没有拉伸动作</div></div></div>') +
+      '<div class="row" data-act="addWarmFromTrain" data-k="after"><div class="rl"><div class="rt" style="font-size:15px;color:var(--blue)">＋ 添加拉伸动作</div></div><span class="chev">›</span></div>' +
+      "</div></div>";
   } else {
     h += '<div class="sec"><div class="sec-t">热身 <span class="r">已跳过</span></div></div>';
   }
 
   h += '<div class="sec" id="trainListWrap"><div class="sec-t">今日动作</div>';
   if (day.hint) h += '<div class="note" style="padding-bottom:8px">' + rich(day.hint) + "</div>";
+  if (!day.ex.length) {
+    h += '<div class="card"><div class="row" data-act="addTodayEx" data-day="' + esc(day.id) + '">' +
+      '<div class="rl"><div class="rt" style="font-size:15px;color:var(--blue)">＋ 添加动作</div>' +
+      '<div class="rs">今天还没有动作，先加一个再开始</div></div><span class="chev">›</span></div></div>';
+  }
 
   if (!isToday) {
     h += '<div class="train-list">';
@@ -1856,6 +1875,11 @@ function viewPlan() {
         '<span class="chev">›</span></div>';
     });
     h += "</div></div>";
+    if (!d.ex.length) {
+      h += '<div class="card" style="margin-top:10px"><div class="row" data-act="addPlanEx" data-day="' + esc(d.id) + '">' +
+        '<div class="rl"><div class="rt" style="font-size:15px;color:var(--blue)">＋ 添加动作</div>' +
+        '<div class="rs">这一天还没有动作</div></div><span class="chev">›</span></div></div>';
+    }
   }
 
   h += '<div class="sec"><div class="sec-t">热身与拉伸</div><div class="card">' +
@@ -1985,14 +2009,26 @@ document.addEventListener("click", function (e) {
 
   switch (act) {
     case "togWarm":
-      $("#warmCard").hidden = !$("#warmCard").hidden;
-      $("#warmTog").textContent = $("#warmCard").hidden ? "展开" : "收起";
+      U.warmOpen = !U.warmOpen;
+      $("#warmCard").hidden = !U.warmOpen;
+      $("#warmTog").textContent = U.warmOpen ? "收起" : "展开";
       syncViewScroll();
       break;
     case "togWarm2":
-      $("#warmCard2").hidden = !$("#warmCard2").hidden;
-      $("#warmTog2").textContent = $("#warmCard2").hidden ? "展开" : "收起";
+      U.warmAfterOpen = !U.warmAfterOpen;
+      $("#warmCard2").hidden = !U.warmAfterOpen;
+      $("#warmTog2").textContent = U.warmAfterOpen ? "收起" : "展开";
       syncViewScroll();
+      break;
+    case "addWarmFromTrain":
+      U.warmKey = t.getAttribute("data-k") || "common";
+      warmEditorSheet();
+      break;
+    case "addTodayEx":
+      exEditorSheet(null, t.getAttribute("data-day") || todayDayId(), true);
+      break;
+    case "addPlanEx":
+      exEditorSheet(null, t.getAttribute("data-day"), true);
       break;
     case "start":
       ensureLog(ds(), todayDayId()); U.pickedDay = null; save("logs"); render();
@@ -3402,6 +3438,296 @@ var WARM_DETAILS = {
   }
 };
 
+/* 热身/拉伸的肌肉与功能性：在基础数据上补齐。
+   资料参考运动解剖、康复与体能文献（Physiopedia、ACE、JOSPT/EMG 研究、
+   Mount Sinai、Healthline 等），不是只照搬某一个动作库。 */
+var WARM_EXTRA = {
+  "泡沫轴滚胸椎": {
+    p: "胸椎 · 竖脊肌", s: "斜方肌 · 菱形肌",
+    primary: ["upper-back"], secondary: ["trapezius", "lower-back"],
+    tags: ["胸椎", "上背", "久坐"],
+    rehab: [
+      "改善久坐造成的胸椎后凸与上背僵硬",
+      "增加过头推举、深蹲时胸椎伸展幅度",
+      "减少抬手时用耸肩、塌腰代偿",
+      "短时多次（2–3 分钟）比一次滚很久更有效"
+    ]
+  },
+  "靠墙天使": {
+    p: "下斜方肌 · 菱形肌", s: "前锯肌 · 三角肌后束",
+    primary: ["upper-back", "trapezius"], secondary: ["deltoids"],
+    tags: ["肩胛", "下斜方", "体态"],
+    rehab: [
+      "改善圆肩、上交叉综合征",
+      "训练肩胛上回旋与下沉，增加过头活动度",
+      "强化下斜方/菱形肌，减少上斜方代偿",
+      "推举、过顶动作前的肩胛热身"
+    ]
+  },
+  "单臂弹力带下拉": {
+    p: "背阔肌 · 下斜方", s: "肱二头肌 · 前臂",
+    primary: ["upper-back"], secondary: ["trapezius", "biceps", "forearm"],
+    tags: ["左侧", "肩胛下沉", "背阔肌"],
+    rehab: [
+      "改善左肩高、耸肩与肩胛下沉控制",
+      "激活背阔肌/下斜方，补单侧弱链",
+      "为引体、下拉建立「先沉肩」的起始",
+      "只做左侧时，右侧保持放松，不抢力"
+    ]
+  },
+  "右侧耸肩": {
+    p: "上斜方肌（右侧）· 肩胛提肌", s: "三角肌 · 颈侧",
+    primary: ["trapezius"], secondary: ["deltoids", "neck"],
+    tags: ["右侧", "上斜方", "肩胛上提"],
+    rehab: [
+      "改善右肩低、肩胛上提不足",
+      "激活上斜方与肩胛提肌，改善单侧提肩控制",
+      "改善肩锁关节周围的稳定与左右对称",
+      "重量轻、只做右侧；不要转圈或借腰"
+    ]
+  },
+  "下巴回收": {
+    p: "颈深屈肌（头长肌/颈长肌）", s: "颈伸肌 · 上斜方",
+    primary: ["neck"], secondary: ["trapezius"],
+    tags: ["颈深屈肌", "头前引", "久坐"],
+    rehab: [
+      "改善头前引、圆肩与久坐颈痛",
+      "强化颈深屈肌的耐力与头颈控制",
+      "减少浅层胸锁乳突肌/斜角肌代偿",
+      "常与胸椎、肩胛训练一起做，单做效果有限"
+    ]
+  },
+  "俯卧 Y-T-W": {
+    p: "中下斜方肌 · 菱形肌", s: "三角肌后束 · 肩袖",
+    primary: ["upper-back", "trapezius"], secondary: ["deltoids"],
+    tags: ["肩胛", "中下斜方", "肩袖"],
+    rehab: [
+      "改善圆肩、上背无力与肩胛翼状",
+      "强化中下斜方/菱形肌，平衡上斜方",
+      "肩袖肌腱病、肩撞击的常用康复动作",
+      "Y 字对下斜方的激活比例最高"
+    ]
+  },
+  "弹力带肩外旋": {
+    p: "冈下肌 · 小圆肌（肩袖）", s: "三角肌后束 · 前臂",
+    primary: ["deltoids"], secondary: ["forearm", "trapezius"],
+    tags: ["肩袖", "外旋", "推举前"],
+    rehab: [
+      "强化冈下肌/小圆肌，改善肩袖外旋力量",
+      "改善肩前扣、肩撞击与推举时的肩稳定",
+      "投掷、推举、过顶动作前的预激活",
+      "用轻阻力（0.5–2kg），肘始终贴住身体"
+    ]
+  },
+  "四点跪姿胸椎旋转": {
+    p: "胸椎 · 竖脊肌", s: "腹斜肌 · 肩胛周围",
+    primary: ["upper-back"], secondary: ["obliques", "trapezius"],
+    tags: ["胸椎", "旋转", "下背"],
+    rehab: [
+      "改善胸椎旋转与肋骨活动",
+      "减少下背在转体时替胸椎代偿",
+      "改善挥拍、推举、深蹲时的躯干控制",
+      "骨盆保持不动，旋转只发生在胸椎"
+    ]
+  },
+  "肩胛俯卧撑（或推墙加一）": {
+    p: "前锯肌 · 胸小肌", s: "三角肌 · 斜方肌",
+    primary: ["chest"], secondary: ["deltoids", "trapezius"],
+    tags: ["前锯肌", "肩胛", "撞击"],
+    rehab: [
+      "强化前锯肌，改善肩胛前伸/上回旋",
+      "改善肩撞击、翼状肩与推举末段控制",
+      "让肩胛贴住胸廓，减少肩峰下空间变窄",
+      "推墙版更适合新手，腰不要塌"
+    ]
+  },
+  "空杆上斜卧推": {
+    p: "上胸（胸大肌锁骨头）", s: "三角肌前束 · 肱三头肌",
+    primary: ["chest"], secondary: ["deltoids", "triceps"],
+    tags: ["空杆", "卧推", "动作模式"],
+    rehab: [
+      "过一遍卧推的沉肩、肘角与脚踩实",
+      "建立上斜卧推的动作模式与肩胛控制",
+      "让肩袖、胸椎先进入工作状态",
+      "不追求重量；空杆 2×10 即可"
+    ]
+  },
+  "弹力带直臂下压": {
+    p: "背阔肌 · 大圆肌", s: "肱三头肌长头 · 三角肌后束",
+    primary: ["upper-back"], secondary: ["triceps", "deltoids"],
+    tags: ["背阔肌", "肩伸", "引体前"],
+    rehab: [
+      "激活背阔肌/大圆肌，建立肩伸模式",
+      "引体、划船、下拉前的背阔肌预激活",
+      "改善「只会屈肘拉」的发力习惯",
+      "肘角固定，不要变成屈肘下拉"
+    ]
+  },
+  "肩胛引体 / 悬垂沉肩": {
+    p: "下斜方 · 菱形肌", s: "背阔肌 · 肱二头肌 · 前臂",
+    primary: ["upper-back", "trapezius"], secondary: ["biceps", "forearm", "deltoids"],
+    tags: ["肩胛", "下斜方", "引体启动"],
+    rehab: [
+      "改善肩胛控制，让引体/划船先沉肩",
+      "改善上背无力、圆肩和肩胛翼状",
+      "给引体向上做启动练习",
+      "久坐、低头多的人很适合当热身"
+    ]
+  },
+  "弹力带下拉": {
+    p: "背阔肌 · 大圆肌", s: "肱二头肌 · 下斜方",
+    primary: ["upper-back"], secondary: ["biceps", "trapezius"],
+    tags: ["背阔肌", "下拉", "肩胛"],
+    rehab: [
+      "激活背阔肌/大圆肌与下斜方",
+      "建立下拉时「先沉肩再屈肘」的顺序",
+      "为引体向上、器械下拉打基础",
+      "不要耸肩，重量轻一点"
+    ]
+  },
+  "悬垂放松": {
+    p: "背阔肌 · 肩关节囊", s: "前臂屈肌 · 肩胛周围",
+    primary: ["upper-back"], secondary: ["forearm", "trapezius"],
+    tags: ["悬垂", "减压", "握力"],
+    rehab: [
+      "利用自重做脊柱轻度减压",
+      "打开肩关节空间，缓解久坐后的肩背紧",
+      "提高握力耐力与前臂耐受",
+      "肩关节不稳/习惯性脱位的人先问医生"
+    ]
+  },
+  "哑铃侧平举": {
+    p: "三角肌中束", s: "冈上肌 · 斜方肌",
+    primary: ["deltoids"], secondary: ["trapezius"],
+    tags: ["三角肌中束", "肩外展", "轻重量"],
+    rehab: [
+      "强化三角肌中束，改善肩外展力量",
+      "训练肩胛上回旋，增加肩峰下空间",
+      "改善侧平举时耸肩、用斜方肌代偿",
+      "4–5kg 轻重量，抬到肩高即可"
+    ]
+  },
+  "面拉": {
+    p: "三角肌后束 · 冈下肌", s: "中下斜方 · 菱形肌",
+    primary: ["deltoids"], secondary: ["trapezius", "upper-back"],
+    tags: ["后束", "肩袖", "体态"],
+    rehab: [
+      "改善圆肩/含胸，让肩胛骨后缩更自然",
+      "增强三角肌后束/肩袖稳定",
+      "推举、卧推前热身，减少肩前扣",
+      "长期伏案、上背无力的人优先"
+    ]
+  },
+  "髋绕环 / 90-90 转髋": {
+    p: "臀中肌 / 深层髋外旋肌", s: "内收肌 · 髋屈肌",
+    primary: ["gluteal"], secondary: ["adductors", "hamstring"],
+    tags: ["髋", "90-90", "久坐"],
+    rehab: [
+      "改善髋内旋/外旋活动度与久坐髋紧",
+      "减少下背、膝盖在深蹲/弓步中的代偿",
+      "激活臀中肌与深层髋外旋肌",
+      "90-90 前腿拉伸髋屈肌，后腿拉伸臀与外旋肌"
+    ]
+  },
+  "臀桥": {
+    p: "臀大肌", s: "腘绳肌 · 竖脊肌",
+    primary: ["gluteal"], secondary: ["hamstring", "lower-back"],
+    tags: ["臀大肌", "髋伸", "下背"],
+    rehab: [
+      "激活臀大肌，改善髋伸力量",
+      "改善久坐臀肌失活与下背代偿",
+      "提升骨盆/躯干稳定与跑步、深蹲表现",
+      "先夹臀再顶髋，不要用腰顶"
+    ]
+  },
+  "蚌式": {
+    p: "臀中肌 · 臀小肌", s: "深层髋外旋肌 · 阔筋膜张肌",
+    primary: ["gluteal"], secondary: ["adductors"],
+    tags: ["臀中肌", "膝内扣", "骨盆"],
+    rehab: [
+      "激活臀中肌/臀小肌与深层外旋肌",
+      "改善膝内扣、髌股痛与髂胫束不适",
+      "提升单腿站立与骨盆稳定",
+      "蚌式对臀中肌刺激有限，配合侧卧外展/单腿桥"
+    ]
+  },
+  "靠墙踝背屈": {
+    p: "胫骨前肌 · 距小腿关节", s: "比目鱼肌 · 腓肠肌",
+    primary: ["tibialis"], secondary: ["calves"],
+    tags: ["踝背屈", "深蹲", "小腿"],
+    rehab: [
+      "改善踝背屈，增加深蹲深度",
+      "减少脚跟离地、膝内扣与躯干过度前倾",
+      "放松比目鱼肌/腓肠肌，改善跟腱紧张",
+      "屈膝版偏比目鱼肌，直膝版偏腓肠肌"
+    ]
+  },
+  "空杆深蹲 + 空杆 RDL": {
+    p: "股四头肌 · 臀大肌", s: "腘绳肌 · 内收肌 · 竖脊肌",
+    primary: ["quadriceps"], secondary: ["gluteal", "hamstring", "adductors"],
+    tags: ["空杆", "深蹲", "髋铰链"],
+    rehab: [
+      "过一遍深蹲与髋铰链的动作模式",
+      "训练核心支撑、膝髋踝协调",
+      "为正式深蹲/RDL 热身，降低动作变形",
+      "空杆即可，背保持中立"
+    ]
+  },
+  "递增热身组": {
+    p: "全身 / 神经系统", s: "目标动作肌群", body: false,
+    tags: ["热身组", "神经", "技术"],
+    rehab: [
+      "提高肌纤维募集与中枢神经兴奋",
+      "让目标动作的技术和发力顺序先跑一遍",
+      "帮助判断当天工作重量",
+      "组间休息 1–2 分钟，别做成力竭"
+    ]
+  },
+  "门框胸大肌 / 胸小肌拉伸": {
+    p: "胸大肌 · 胸小肌", s: "三角肌前束 · 肱二头肌短头",
+    primary: ["chest"], secondary: ["deltoids", "biceps"],
+    tags: ["胸大肌", "胸小肌", "圆肩"],
+    rehab: [
+      "改善胸大肌/胸小肌紧张与圆肩",
+      "增加肩伸、外旋与过头活动度",
+      "改善上交叉综合征的「前紧后弱」",
+      "配合上背强化；肩前不稳的人别拉太狠"
+    ]
+  },
+  "上斜方拉伸": {
+    p: "上斜方肌", s: "肩胛提肌 · 颈侧",
+    primary: ["trapezius"], secondary: ["neck"],
+    tags: ["上斜方", "颈肩", "左侧多拉"],
+    rehab: [
+      "缓解上斜方/颈侧紧张与紧张性头痛",
+      "改善高低肩与肩胛上提代偿",
+      "增加颈侧屈活动度",
+      "左肩高：左 3 组、右 2 组；肩膀保持下沉"
+    ]
+  },
+  "肩胛提肌拉伸": {
+    p: "肩胛提肌", s: "上斜方肌 · 颈伸肌",
+    primary: ["neck", "trapezius"], secondary: [],
+    tags: ["肩胛提肌", "颈", "左侧多拉"],
+    rehab: [
+      "缓解肩胛提肌紧张的肩胛上角/颈后痛",
+      "改善颈旋转与侧屈活动度",
+      "改善长期低头、耸肩造成的上颈段紧张",
+      "左 3 组、右 2 组；不要用手猛拉"
+    ]
+  }
+};
+function warmInfo(name) {
+  var base = WARM_DETAILS[name];
+  if (!base) return null;
+  var ext = WARM_EXTRA[name];
+  if (!ext) return base;
+  var out = {}, k;
+  for (k in base) if (Object.prototype.hasOwnProperty.call(base, k)) out[k] = base[k];
+  for (k in ext) if (Object.prototype.hasOwnProperty.call(ext, k)) out[k] = ext[k];
+  return out;
+}
+
 function bodyMapSVG(view, primary, secondary) {
   var data = view === "back" ? window.BODY_BACK : window.BODY_FRONT;
   if (!data) return "";
@@ -3531,14 +3857,53 @@ function gifInfoFor(ex) {
   if (id) return { id: id, local: "ex-gifs/" + id + ".gif" };
   return null;
 }
-function applyExGif(eid, id, exObj) {
-  var ex = exObj || findEx(eid); if (!ex) return;
+function exRec(id) {
   var rec = null;
   (window.EX_INDEX || []).some(function (r) { if (r.i === id) { rec = r; return true; } });
+  return rec;
+}
+function applyExGif(eid, id, exObj) {
+  var ex = exObj || findEx(eid); if (!ex) return;
+  var rec = exRec(id);
   if (!rec) return;
   ex.gifId = rec.i; ex.gifFile = rec.g; ex.gifName = rec.n;
   save("plan");
   exInfoSheet(eid, ex);
+}
+/* 先看预览，点「使用这个演示」才真的替换。
+   backFn 用来退回上一层（动作详情 / 动作库），并保留搜索条件。 */
+function openGifPreview(eid, ex, rec, backFn) {
+  if (!rec) return;
+  var local = LOCAL_GIF_IDS[rec.i] ? "ex-gifs/" + rec.i + ".gif" : "";
+  var h = '<div class="gif-preview">' +
+    '<div class="ex-demo">' +
+      '<div class="ex-demo-tile">' +
+        (local
+          ? '<img id="exGifImg" src="' + local + '" alt="' + esc(rec.z || rec.n) + ' 演示">'
+          : '<div class="ex-demo-loading" id="exGifLoading">正在加载演示…</div><img id="exGifImg" alt="' + esc(rec.z || rec.n) + ' 演示" hidden>') +
+      '</div>' +
+      '<span class="ex-demo-badge">演示预览</span><span class="ex-demo-loop">循环</span>' +
+      '<div class="ex-demo-cap"><span>红色 = 本次主要发力肌群</span><span>© Gym visual</span></div></div>' +
+    '<div class="card" style="margin-top:12px"><div class="card-pad">' +
+      '<div class="gif-preview-name">' + esc(rec.z || rec.n) + '</div>' +
+      '<div class="gif-preview-sub">' + esc(rec.n) + " · " +
+        (EX_TARGET_ZH[rec.t] || esc(rec.t || "")) + " · " + (EX_EQ_ZH[rec.e] || esc(rec.e || "")) + '</div>' +
+      '<div class="ex-tags"><span class="ex-tag on">' + (EX_PART_ZH[rec.b] || "动作") + '</span>' +
+        '<span class="ex-tag">确认后替换</span></div>' +
+    '</div></div>' +
+    '<div class="gif-preview-note">现在只是观看预览；点下面的按钮才会换成这个演示。</div>' +
+    '<div class="gif-preview-actions">' +
+      '<button class="btn sec" data-gifback="1">返回</button>' +
+      '<button class="btn" data-gifconfirm="' + rec.i + '">使用这个演示</button>' +
+    '</div></div>';
+  openSheet("预览演示", h, null, "关闭");
+  sheetOnCancel = function () { backFn(); return "keep"; };
+  if (!local) loadRemoteGif(rec.i, rec.g);
+  $("#sheetBody").onclick = function (e) {
+    if (e.target.closest("[data-gifback]")) { backFn(); return; }
+    var c = e.target.closest("[data-gifconfirm]");
+    if (c) applyExGif(eid, c.getAttribute("data-gifconfirm"), ex);
+  };
 }
 function fetchDatasetGif(file) {
   var api = "https://api.github.com/repos/hasaneyldrm/exercises-dataset/contents/videos/" +
@@ -3587,13 +3952,15 @@ function loadRemoteGif(id, file) {
     if (loading) loading.textContent = "演示加载失败，先看部位图和步骤";
   });
 }
-function openExPicker(eid, exObj) {
+function openExPicker(eid, exObj, saved) {
   var ex = exObj || findEx(eid); if (!ex) return;
   if (!window.EX_INDEX || !window.EX_INDEX.length) {
     toast("动作库索引没加载，检查 exercise-index.js");
     return;
   }
-  var st = { q: ex.n || "", part: "", eq: "" };
+  var st = saved
+    ? { q: saved.q || "", part: saved.part || "", eq: saved.eq || "", scroll: saved.scroll || 0 }
+    : { q: ex.n || "", part: "", eq: "", scroll: 0 };
   var PARTS = [["", "全部"], ["chest", "胸"], ["back", "背"], ["shoulders", "肩"],
     ["upper arms", "上臂"], ["lower arms", "前臂"], ["upper legs", "腿"],
     ["lower legs", "小腿"], ["waist", "核心"], ["cardio", "有氧"], ["neck", "颈"]];
@@ -3608,7 +3975,7 @@ function openExPicker(eid, exObj) {
       return '<button class="ex-part' + (p[0] === st.part ? " on" : "") + '" data-pickpart="' + p[0] + '">' + p[1] + "</button>";
     }).join("") + "</div>" +
     '<div class="fld ex-pick-eq"><label for="exPickEq">器械</label><select id="exPickEq">' +
-      EQS.map(function (e) { return '<option value="' + e[0] + '">' + e[1] + "</option>"; }).join("") +
+      EQS.map(function (e) { return '<option value="' + e[0] + '"' + (e[0] === st.eq ? " selected" : "") + ">" + e[1] + "</option>"; }).join("") +
     "</select></div>" +
     '<div class="ex-pick-hint" id="exPickHint"></div>' +
     '<div class="ex-pick-list" id="exPickResults"></div>' +
@@ -3654,13 +4021,19 @@ function openExPicker(eid, exObj) {
     }
     var row = e.target.closest("[data-pickex]");
     if (!row) return;
-    var rec = null, id = row.getAttribute("data-pickex");
-    (window.EX_INDEX || []).some(function (r) { if (r.i === id) { rec = r; return true; } });
+    var rec = exRec(row.getAttribute("data-pickex"));
     if (!rec) return;
-    ex.gifId = rec.i; ex.gifFile = rec.g; ex.gifName = rec.n;
-    save("plan");
-    exInfoSheet(eid, ex);   /* 直接换回详情；先 closeSheet 的话，它的延时清空会把新内容抹掉 */
+    var backState = {
+      q: st.q, part: st.part, eq: st.eq,
+      scroll: $("#sheetBody").scrollTop
+    };
+    openGifPreview(eid, ex, rec, function () {
+      openExPicker(eid, ex, backState);
+    });
   };
+  if (st.scroll) setTimeout(function () {
+    var sb = $("#sheetBody"); if (sb) sb.scrollTop = st.scroll;
+  }, 40);
 }
 
 function exInfoSheet(eid, exObj) {
@@ -3695,7 +4068,7 @@ function exInfoSheet(eid, exObj) {
     h += '<div class="sec" style="margin-top:16px"><div class="ex-suggest">' +
       '<div class="ex-suggest-h">给这个动作找个演示</div>' +
       (sugg.length
-        ? '<div class="ex-suggest-sub">可能是下面这些，点一下确认</div>' + sugg.map(function (r) {
+        ? '<div class="ex-suggest-sub">可能是下面这些，点一下先看演示，确认后替换</div>' + sugg.map(function (r) {
             return '<button class="ex-suggest-row" data-usesug="' + r.i + '">' +
               '<span class="ex-suggest-tag">' + (EX_PART_ZH[r.b] || "动作") + '</span>' +
               '<span class="ex-suggest-main"><b>' + esc(r.z || r.n) + '</b><s>' + esc(r.n) + " · " +
@@ -3790,7 +4163,11 @@ function exInfoSheet(eid, exObj) {
   if (isCustom) {
     $("#sheetBody").onclick = function (e) {
       var u = e.target.closest("[data-usesug]");
-      if (u) { applyExGif(eid, u.getAttribute("data-usesug"), ex); return; }
+      if (u) {
+        var rec = exRec(u.getAttribute("data-usesug"));
+        if (rec) openGifPreview(eid, ex, rec, function () { exInfoSheet(eid, ex); });
+        return;
+      }
       if (e.target.closest("[data-pickopen]") || e.target.closest("[data-gifchange]")) {
         openExPicker(eid, ex); return;
       }
@@ -3929,7 +4306,7 @@ function dayEditorHTML(day) {
   return h;
 }
 
-function exEditorSheet(eid, dayId) {
+function exEditorSheet(eid, dayId, fromTrain) {
   var ex = eid ? findEx(eid) : null;
   var isNew = !ex;
   if (isNew) ex = EX("e" + Date.now().toString(36) + Math.floor(Math.random() * 1e3).toString(36), "", "胸", 3, "8–12", "", "", 90);
@@ -3978,12 +4355,12 @@ function exEditorSheet(eid, dayId) {
       if (d) d.ex.push(ex);
     }
     save("plan");
-    if (dayId) {   /* 从某一天的编辑里进来的，存完回到那一天 */
+    if (dayId && !fromTrain) {   /* 从某一天的编辑里进来的，存完回到那一天 */
       toast(relinked ? "已恢复「" + ex.n + "」和原来的记录" : (isNew ? "已添加「" + ex.n + "」" : "已保存"));
       dayEditorSheet(dayId);
       return "keep";
     }
-    toast(relinked ? "已恢复「" + ex.n + "」和原来的记录" : "已保存");
+    toast(relinked ? "已恢复「" + ex.n + "」和原来的记录" : (isNew ? "已添加「" + ex.n + "」" : "已保存"));
   }, isNew ? "添加" : "保存");
   if (isNew) setTimeout(function () { var e = $("#edName"); if (e) e.focus(); }, 350);
 }
@@ -5097,7 +5474,13 @@ $("#restPlus").addEventListener("click", function () { Rest.add(30); });
 $("#restSkip").addEventListener("click", function () { Rest.stop(); });
 $("#lbClose").addEventListener("click", function () { $("#lightbox").hidden = true; });
 $("#lightbox").addEventListener("click", function (e) { if (e.target.id === "lightbox") $("#lightbox").hidden = true; });
-$("#sheetCancel").addEventListener("click", closeSheet);
+$("#sheetCancel").addEventListener("click", function () {
+  if (sheetOnCancel) {
+    var r = sheetOnCancel();
+    if (r === "keep") return;
+  }
+  closeSheet();
+});
 $("#sheetMask").addEventListener("click", closeSheet);
 $("#sheetDone").addEventListener("click", function () {
   /* onDone 返回 "keep" = 它自己又开了一层（比如存完动作回到那一天的列表）。

@@ -1229,7 +1229,6 @@ html[data-theme="dark"] .bm-base path{fill:#3A3A3C; stroke:#2C2C2E}
   font-size:11px; font-weight:600; white-space:nowrap;
 }
 .ex-tag.on{background:rgba(255,69,58,.14); color:var(--red)}
-.warm-head{padding:2px 0}
 .warm-head h2{margin:0; font-size:22px; font-weight:700; letter-spacing:-.5px}
 .warm-head .sub{margin-top:4px; font-size:14px; line-height:1.5; color:var(--tx2)}
 
@@ -1313,6 +1312,15 @@ html[data-theme="dark"] .ex-suggest{background:#2C2C2E}
 .ex-pick-main s{display:block; text-decoration:none; font-size:11.5px; color:var(--tx2); margin-top:2px}
 .ex-pick-row .chev{color:var(--tx3); flex:none}
 .ex-pick-note{padding:10px var(--gap) 18px; font-size:10.5px; line-height:1.6; color:var(--tx3)}
+
+/* 更换演示：先预览、确认后才替换 */
+.gif-preview{padding:0 var(--gap)}
+.gif-preview .ex-demo{margin:0}
+.gif-preview-name{font-size:21px; font-weight:700; letter-spacing:-.4px; color:var(--tx); line-height:1.3}
+.gif-preview-sub{font-size:12.5px; color:var(--tx2); line-height:1.5; margin-top:4px}
+.gif-preview-note{padding:12px 2px 0; font-size:11.5px; line-height:1.6; color:var(--tx3)}
+.gif-preview-actions{display:flex; gap:10px; padding:14px 0 18px}
+.gif-preview-actions .btn{flex:1; margin:0}
 .sec-t .sec-sub{font-weight:400; color:var(--tx3); font-size:11.5px; margin-left:5px}
 
 /* 分类胶囊：一次只显示一类，避免把整屏铺满 */
