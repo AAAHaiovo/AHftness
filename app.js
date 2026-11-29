@@ -244,8 +244,75 @@ function warmEnsure(k) {
 }
 function warmRowHTML(w, big) {
   var p = w.split("|");
-  return '<div class="row"><div class="rl"><div class="rt"' + (big ? ' style="font-size:16px"' : "") + ">" +
-    esc(p[0]) + '</div><div class="rs">' + esc(p[1] || "") + "</div></div></div>";
+  return '<div class="row" data-warm="' + esc(p[0]) + '"><div class="rl"><div class="rt"' + (big ? ' style="font-size:16px"' : "") + ">" +
+    esc(p[0]) + '</div><div class="rs">' + esc(p[1] || "") + '</div></div><span class="chev">›</span></div>';
+}
+function warmDesc(name) {
+  var keys = ["common", "d1", "d2", "d3", "d4", "ramp", "after"];
+  for (var i = 0; i < keys.length; i++) {
+    var arr = warmArr(keys[i]);
+    for (var j = 0; j < arr.length; j++) {
+      var p = arr[j].split("|");
+      if (p[0] === name) return p[1] || "";
+    }
+  }
+  return "";
+}
+function openWarmDetail(name) {
+  var wd = WARM_DETAILS[name];
+  var desc = warmDesc(name);
+  var h = "";
+  if (!wd) {
+    h += '<div class="card"><div class="card-pad"><div style="font-size:22px;font-weight:700;letter-spacing:-.5px">' + esc(name) + "</div>" +
+      (desc ? '<div style="font-size:14px;color:var(--tx2);margin-top:4px">' + esc(desc) + "</div>" : "") +
+      '</div></div><div class="note">这个热身项还没有内置的详细步骤；你可以在「编辑热身」里改名字和说明。</div>';
+    openSheet("热身详情", h, null, "关闭");
+    return;
+  }
+  h += '<div class="card"><div class="card-pad warm-head"><h2>' + esc(name) + "</h2>" +
+    (desc ? '<div class="sub">' + esc(desc) + "</div>" : "") +
+    (wd.tags && wd.tags.length ? '<div class="ex-tags">' + wd.tags.map(function (t, i) {
+      return '<span class="ex-tag' + (i === 0 ? " on" : "") + '">' + esc(t) + "</span>";
+    }).join("") + "</div>" : "") +
+    "</div></div>";
+
+  if (wd.gif) {
+    h += '<div class="ex-demo">' +
+      '<div class="ex-demo-tile"><img src="ex-gifs/' + wd.gif + '.gif" alt="' + esc(name) + ' 演示" loading="lazy"></div>' +
+      '<span class="ex-demo-badge">3D 动画演示</span><span class="ex-demo-loop">循环</span>' +
+      '<div class="ex-demo-cap"><span>红色 = 本次主要发力肌群</span><span>© Gym visual</span></div></div>';
+    if (wd.demoNote) h += '<div class="note" style="margin-top:10px">' + esc(wd.demoNote) + "</div>";
+  }
+
+  if (wd.body !== false) {
+    h += '<div class="sec" style="margin-top:16px"><div class="sec-t">练哪里</div>' +
+      '<div class="ex-muscle">' +
+        '<div class="ex-body-map">' + bodyMapSVG(wd.view, wd.primary, wd.secondary) + '</div>' +
+        '<div class="ex-muscle-info">' +
+          '<div class="em-row"><span class="em-dot p"></span><div><small>主要</small><b>' + esc(wd.p) + '</b></div></div>' +
+          '<div class="em-row"><span class="em-dot s"></span><div><small>协同</small><b>' + esc(wd.s) + '</b></div></div>' +
+        '</div>' +
+      '</div></div>';
+  }
+
+  if (wd.steps && wd.steps.length) {
+    h += '<div class="sec" style="margin-top:16px"><div class="sec-t">动作步骤</div>' +
+      '<div class="card steps-card">' +
+      wd.steps.map(function (s, i) {
+        return '<div class="step"><span class="step-n">' + (i + 1) + '</span><p>' + esc(s) + "</p></div>";
+      }).join("") +
+      '<div class="steps-foot">热身 / 拉伸动作慢一点，有疼痛就停。</div></div></div>';
+  }
+
+  if (wd.rehab && wd.rehab.length) {
+    h += '<div class="sec" style="margin-top:16px"><div class="ex-rehab">' +
+      '<div class="ex-rehab-h"><span class="ex-rehab-badge">功能性 · 康复</span><b>可以改善</b></div><ul>' +
+      wd.rehab.map(function (x) { return "<li>" + esc(x) + "</li>"; }).join("") + '</ul></div></div>';
+  }
+
+  h += '<div class="ex-source">' + (wd.gif ? "动作演示 © Gym visual · 数据集 hasaneyldrm/exercises-dataset；" : "") +
+    "部位示意图来自 react-native-body-highlighter（MIT）。</div>";
+  openSheet("热身详情", h, null, "关闭");
 }
 
 var MUSCLES = ["胸", "背", "肩", "三头", "二头", "腿", "臀", "核心"];
@@ -1795,6 +1862,13 @@ function viewPlan() {
     '<div class="row" data-act="editWarm"><div class="rl"><div class="rt">编辑热身与拉伸</div></div><span class="chev">›</span></div>' +
     "</div></div>";
 
+  if (archList().length) {
+    h += '<div class="sec"><div class="sec-t">动作档案</div><div class="card">' +
+      '<div class="row" data-act="openArch"><div class="rl"><div class="rt">已删除的动作</div>' +
+      '<div class="rs">' + archList().length + ' 个 · 记录还在，可以查看或恢复</div></div><span class="chev">›</span></div>' +
+      "</div></div>";
+  }
+
   h += '<div class="foot" style="text-align:left;padding:8px var(--gap) 24px">循环：' +
     planCycle().map(function (id) {
       if (id === "rest") return "休息";
@@ -1902,6 +1976,8 @@ document.addEventListener("click", function (e) {
     switchTab(tabBtn.getAttribute("data-tab"));
     return;
   }
+  var warm = e.target.closest("[data-warm]");
+  if (warm) { openWarmDetail(warm.getAttribute("data-warm")); return; }
   if (!t) return;
   var act = t.getAttribute("data-act");
   var ex = t.getAttribute("data-ex");
@@ -1948,6 +2024,7 @@ document.addEventListener("click", function (e) {
       if (lg2) { lg2.end = null; save("logs"); render(); }
       break;
     case "pickDay": pickDaySheet(); break;
+    case "openArch": archivedSheet(); break;
     case "exInfo": exInfoSheet(ex); break;
     case "bump": bumpWeight(ex, parseFloat(t.getAttribute("data-v"))); break;
     case "copyAll": copyAll(ex); break;
@@ -2901,6 +2978,430 @@ var EX_REHAB = {
     "长期伏案、上背无力的人优先"
   ]
 };
+/* ---------- 动作步骤（默认动作） ----------
+   预览里那个「动作步骤」卡。每个默认动作 4–5 步，写的是这个计划里
+   实际要你做的版本（不是泛泛的百科步骤）。自定义动作可以自己填。 */
+var EX_STEPS = {
+  e1: [
+    "上斜凳调到 30–40°，双脚踩实，背和臀贴紧凳面。",
+    "双手握哑铃，掌心相对，举到肩上方，肘略低于肩。",
+    "吸气，控制哑铃下放到胸部两侧，肘约 45°，前臂保持垂直。",
+    "呼气推回起始位，顶端不锁死肘；沉肩，全程不耸肩。",
+    "每组 6–8 次，最后 1–2 次接近力竭即可。"
+  ],
+  e2: [
+    "龙门架两侧滑轮调到最低位，各装一个单手柄。",
+    "上斜凳调 30–40°，坐下后背贴凳，双手握把手，手臂微屈。",
+    "保持肘角不变，把双手往下巴方向夹，顶点交叉过中线，停 1 秒。",
+    "慢慢打开回到胸部两侧，感觉胸肌被拉开；不要耸肩。",
+    "12–15 次，重量以能控制住肘角为准。"
+  ],
+  e3: [
+    "平躺，双脚踩地，肩胛后缩下沉，背略拱，臀不离凳。",
+    "正握杠铃，握距略宽于肩；取杠后移到胸部正上方。",
+    "吸气，控制下放，杠铃触胸乳线附近，肘约 45–60° 内收。",
+    "呼气推起，前臂保持垂直，顶端不锁死；拇指绕杠。",
+    "6–8 次，最后几次可让同伴保护。"
+  ],
+  e4: [
+    "双手撑双杠，臂伸直，肩胛下沉，身体略前倾。",
+    "吸气屈肘下放，肘向后，不外翻；上臂与地面平行即停。",
+    "呼气撑起回到起始位，胸和肱三头肌发力，不耸肩。",
+    "8–10 次；负重 10kg 时动作变形就减重。"
+  ],
+  e5: [
+    "绳索下压：滑轮调高，装绳索；站近器械，肘贴身体两侧。",
+    "呼气伸肘把绳子下压到大腿前，底端向两侧分开，停 1 秒。",
+    "吸气控制回到前臂略高于水平；上臂全程不动。",
+    "碎颅者：仰卧，EZ 杠举到额头上方，屈肘下放到额头附近。",
+    "伸肘推回，肘尖朝上不向外张；10–12 次，二选一即可。"
+  ],
+  e6: [
+    "对握单杠，握距约 1.5 倍肩宽，悬垂，肩胛先下沉。",
+    "呼气，用肘往髋部方向拉，胸口靠近杠，别耸肩。",
+    "下巴过杠后停 1 秒，感受背阔肌收紧。",
+    "吸气用 5 秒慢慢下放到手臂伸直，肩胛保持控制。",
+    "6–10 次；做不了就加弹力带辅助。"
+  ],
+  e7: [
+    "高位滑轮装单手柄，侧对或面向器械站立，核心收紧。",
+    "单手正握，肘贴身侧，先沉肩，再把肘往髋旁拉。",
+    "拉到手柄到髋旁，背阔肌收紧停 1 秒；不要转体借力。",
+    "慢慢送回，手臂伸直、肩胛拉开；一侧做完换另一侧。",
+    "每侧 10–12 次，左右交替。"
+  ],
+  e8: [
+    "双脚与肩同宽，膝微屈，髋向后推，躯干前倾约 45°。",
+    "正握杠铃，握距略宽于肩，背挺直，核心收紧。",
+    "呼气，把杠铃拉向肚脐，肘贴身，肩胛后缩。",
+    "顶端停 1 秒，吸气控制下放到手臂伸直；不要塌腰、不要耸肩。",
+    "6–8 次，重量以背能主导为准。"
+  ],
+  e9: [
+    "坐稳，脚踩踏板，膝微屈，背挺直，肩放松。",
+    "窄握 V 把，手臂伸直，先让肩胛往前送一点。",
+    "呼气，肘过躯干把把手拉向腹部，肩胛后缩，停 1 秒。",
+    "吸气慢慢送回，肩胛自然前伸；躯干不要前后晃。",
+    "10–12 次，最后几次保持 1 秒收缩。"
+  ],
+  e10: [
+    "高位滑轮装直杆，面向器械站立，双脚与肩同宽。",
+    "正握直杆，手臂伸直、肘微屈固定，肩胛下沉。",
+    "呼气，用背阔肌把杆拉到大腿前，手臂角度全程不变。",
+    "底端停 1 秒，吸气慢慢回到手臂略高于肩；不要耸肩。",
+    "12–15 次，重量轻一点，找背阔肌发力的感觉。"
+  ],
+  e11: [
+    "坐姿绳索器械，脚踩实，背挺直，滑轮调低。",
+    "反握/对握把手，手臂伸直，上臂贴住身体两侧。",
+    "呼气弯举到肩前，上臂不动，肱二头肌收紧停 1 秒。",
+    "吸气慢慢下放到手臂伸直；不要用肩或腰借力。",
+    "8–12 次，反握和对握可以轮换。"
+  ],
+  e12: [
+    "站姿，双脚与肩同宽，双手持哑铃放在身体两侧，掌心朝身体。",
+    "沉肩，肘微屈，用肘尖带动手臂向两侧抬起。",
+    "抬到与肩同高即可，不过肩；手腕保持自然。",
+    "停 1 秒，慢慢下放；全程不耸肩、不甩。",
+    "12–15 次，用 4–5kg 找感觉即可。"
+  ],
+  e13: [
+    "高位滑轮装长绳，绳索调到额头高度，站远一步。",
+    "双手对握绳头，手臂伸直，肩胛下沉，核心收紧。",
+    "呼气，肘往两侧打开，把绳子拉向额头/眼睛，肘与肩同高。",
+    "顶点双手向外旋，停 1 秒；吸气慢慢送回，肩胛保持控制。",
+    "15–20 次，用最轻重量，重点是肘高和顶点外旋。"
+  ],
+  e14: [
+    "调整座椅高度，胸口贴住靠垫，双脚踩实。",
+    "双手正握把手，手臂微屈，肩胛下沉。",
+    "呼气，把把手向后、向外打开，肩胛后缩，停 1 秒。",
+    "吸气慢慢回到起始位；不要耸肩、不要用腰。",
+    "12–15 次，最后几次保持顶峰收缩。"
+  ],
+  e15: [
+    "站姿，杠铃放在锁骨/前肩，握距略宽于肩，前臂垂直。",
+    "核心收紧，臀腿夹紧，肋骨不要外翻，别后仰。",
+    "呼气，把杠铃垂直推过头顶，头略后收让杠过脸。",
+    "顶端手臂伸直但不锁死，吸气控制回到锁骨。",
+    "6–8 次，重量以不后仰为准。"
+  ],
+  e16: [
+    "上背靠在长凳边缘，杠铃放在髋部（垫护垫），双脚踩地。",
+    "双脚与肩同宽，膝约 90°，下巴微收，核心收紧。",
+    "呼气，夹臀把髋顶起，直到肩-髋-膝成一直线。",
+    "顶点夹臀停 2 秒，别过度顶腰；吸气慢慢下放。",
+    "12 次，重量以顶点能停住为准。"
+  ],
+  e17: [
+    "后脚脚背放在凳上，前脚向前一步，站距以蹲下时前膝不超脚尖为准。",
+    "躯干略前倾，核心收紧，双手持哑铃或空手。",
+    "吸气，屈前腿下蹲，后膝接近地面，前脚全脚掌踩实。",
+    "呼气，前脚发力站起；膝盖对准脚尖，不内扣。",
+    "每侧 10 次；较弱的那条腿先做，左右做同样次数。"
+  ],
+  e18: [
+    "双脚与肩同宽，杠铃贴腿，正握（可加助力带）。",
+    "膝微屈并固定，髋向后推，背挺直，杠铃贴腿下放。",
+    "下放到腘绳肌有明显拉伸（约膝下），不要弓背。",
+    "呼气，髋向前推站直，顶点夹臀，不后仰。",
+    "10 次，重量以背不弯为准。"
+  ],
+  e19: [
+    "高杠：杠铃放在斜方肌上部，双脚与肩同宽，脚尖略外。",
+    "吸气，核心收紧，屈髋屈膝下蹲，膝对准脚尖。",
+    "蹲到大腿低于水平，脚跟踩实，背保持中立。",
+    "呼气，脚掌蹬地站起，髋膝同时伸；不要膝内扣。",
+    "8 次，重量以能蹲到全幅度为准。"
+  ],
+  e20: [
+    "双手正握单杠悬垂，肩胛下沉，核心收紧。",
+    "骨盆后倾，把腿并拢抬起，先收腹再抬腿。",
+    "抬到腿与地面平行或更高，停 1 秒；不要摆荡。",
+    "慢慢下放，控制身体不晃；10 次。",
+    "做不了直腿就屈膝，动作质量优先。"
+  ],
+  e21: [
+    "双手各持一只哑铃/壶铃，站直，肩胛下沉，核心收紧。",
+    "小步、匀速向前走，躯干直立，不左右晃。",
+    "不要耸肩，别让左肩往上顶；手臂自然下垂。",
+    "走 40 米或 30–40 秒；结束时屈髋屈膝放下重量。",
+    "3 组，重量以能保持姿势为准。"
+  ],
+  e22: [
+    "高位滑轮装绳索，背对器械跪下，绳头放在头两侧。",
+    "髋固定，含胸弓背，用腹肌把肘拉向膝盖。",
+    "呼气卷腹，腹肌收紧停 1 秒；不要用手臂拉。",
+    "吸气慢慢回到起始位，保持腹部张力；12–15 次。",
+    "重量以能控制卷腹为准。"
+  ]
+};
+EX_STEPS.e23 = EX_STEPS.e12;
+EX_STEPS.e24 = EX_STEPS.e13;
+EX_STEPS.e25 = EX_STEPS.e15;
+EX_STEPS.e26 = EX_STEPS.e14;
+
+/* ---------- 热身 / 拉伸的详情 ----------
+   训练页和「编辑热身」里点一项，就能看到和动作详情同一套：
+   演示（有完全对应的才加）、部位图、动作步骤、适用说明。 */
+var WARM_DETAILS = {
+  "泡沫轴滚胸椎": {
+    mg: "背", tags: ["胸椎", "灵活性"], view: "back",
+    primary: ["upper-back"], secondary: ["trapezius"], p: "胸椎 / 上背", s: "斜方肌",
+    steps: [
+      "仰卧，泡沫轴横放在肩胛骨下方，双手抱头。",
+      "吸气，慢慢向后伸展上背，让泡沫轴滚过胸椎；臀不离地。",
+      "在僵硬处停 20–30 秒，呼气放松；不要滚到腰部。",
+      "上下缓慢滚动 10 次。"
+    ]
+  },
+  "靠墙天使": {
+    mg: "肩", tags: ["肩胛", "体态"], view: "back",
+    primary: ["upper-back"], secondary: ["deltoids", "trapezius"], p: "下斜方 / 菱形肌", s: "三角肌 · 斜方肌",
+    steps: [
+      "背靠墙站立，后脑、上背、臀贴墙，双脚离墙约一脚。",
+      "双臂贴墙呈 W，肘和手背尽量不离墙。",
+      "呼气，沿墙向上滑到 Y，肩胛下沉；吸气回 W。",
+      "2×10，动作慢，腰部不要拱起。"
+    ]
+  },
+  "单臂弹力带下拉": {
+    mg: "背", tags: ["左侧", "沉肩"], view: "back",
+    primary: ["upper-back"], secondary: ["biceps", "forearm"], p: "背阔肌 / 下斜方", s: "肱二头肌 · 前臂",
+    steps: [
+      "弹力带固定在高处，单手握带，站远一步。",
+      "先沉肩，再让肩胛向下、向后收，手臂几乎伸直。",
+      "只做左侧（左肩高），把左肩往下拉；右侧不做或只做放松。",
+      "2×15，动作幅度小，重点是沉肩不是屈肘。"
+    ]
+  },
+  "右侧耸肩": {
+    mg: "肩", tags: ["右侧", "提肩"], view: "back",
+    primary: ["trapezius"], secondary: ["deltoids"], p: "上斜方肌（右侧）", s: "三角肌",
+    steps: [
+      "站直，右手持轻哑铃/壶铃垂在身侧，左肩放松下沉。",
+      "只耸右肩，向耳朵方向提，停 1 秒；不要转圈。",
+      "慢慢下放，左肩保持不动；2×15，只做右侧。"
+    ]
+  },
+  "下巴回收": {
+    mg: "核心", tags: ["颈椎", "体态"], view: "front",
+    primary: ["neck"], secondary: ["trapezius"], p: "颈深屈肌", s: "斜方肌",
+    steps: [
+      "站直或坐直，眼睛平视，肩膀放松。",
+      "下巴水平向后收，做出「双下巴」，后颈拉长，停 3 秒。",
+      "慢慢放松，重复 10 次；不要低头。"
+    ]
+  },
+  "俯卧 Y-T-W": {
+    mg: "背", tags: ["肩胛", "上背"], view: "back",
+    primary: ["upper-back", "trapezius"], secondary: ["deltoids"], p: "中下斜方 / 菱形肌", s: "三角肌后束",
+    steps: [
+      "俯卧在凳上或地面，额头垫毛巾，手臂伸直。",
+      "Y：双臂斜前上方举，拇指朝上；T：向两侧平举；W：屈肘向后收。",
+      "每个字母 10 次，肩胛下沉后缩，不耸肩。",
+      "动作慢，重量可空手。"
+    ]
+  },
+  "弹力带肩外旋": {
+    mg: "肩", tags: ["肩袖", "外旋"], view: "front",
+    primary: ["deltoids"], secondary: ["forearm", "trapezius"], p: "三角肌后束 / 肩袖", s: "前臂 · 斜方肌",
+    steps: [
+      "弹力带固定在肘高，侧对固定点，肘贴身体屈 90°。",
+      "手握带，前臂向外旋转，肘不离身；停 1 秒。",
+      "慢慢回到起始位；每侧 15 次，用最轻阻力。",
+      "左肩弹响更要慢，疼痛就停。"
+    ],
+    rehab: ["改善肩袖稳定，减少肩前扣", "推举、卧推前必做", "左肩弹响时尤其别省"]
+  },
+  "四点跪姿胸椎旋转": {
+    mg: "背", tags: ["胸椎", "旋转"], view: "back",
+    primary: ["upper-back"], secondary: ["obliques", "trapezius"], p: "胸椎 / 上背", s: "腹斜肌 · 斜方肌",
+    steps: [
+      "四点跪姿，一手放耳后，另一手撑地，背平。",
+      "呼气，肘向天花板打开，胸椎旋转；骨盆保持不动。",
+      "吸气回位，每侧 8 次；不要用腰代偿。"
+    ]
+  },
+  "肩胛俯卧撑（或推墙加一）": {
+    mg: "胸", tags: ["前锯肌", "肩胛"], view: "front",
+    primary: ["chest"], secondary: ["deltoids", "trapezius"], p: "前锯肌 / 胸大肌", s: "三角肌 · 斜方肌",
+    steps: [
+      "俯卧撑起始位或推墙，手臂伸直，核心收紧。",
+      "不屈肘，只让肩胛骨向中间收，身体略下沉。",
+      "再让肩胛推开，背部略拱；2×10，慢。",
+      "推墙版更适合新手；图上不单独标前锯肌。"
+    ]
+  },
+  "空杆上斜卧推": {
+    mg: "胸", tags: ["空杆", "动作模式"], view: "front",
+    primary: ["chest"], secondary: ["deltoids", "triceps"], p: "上胸（胸大肌）", s: "三角肌前束 · 肱三头肌",
+    gif: "0047",
+    steps: [
+      "上斜凳 30–40°，空杆放在架上，正握略宽于肩。",
+      "沉肩压凳，肘 45°，空杆下放到胸部上方。",
+      "推起时前臂垂直，过一遍动作轨迹；2×10。",
+      "不加重，只找沉肩和肘角。"
+    ]
+  },
+  "弹力带直臂下压": {
+    mg: "背", tags: ["背阔肌", "直臂"], view: "back",
+    primary: ["upper-back"], secondary: ["triceps"], p: "背阔肌", s: "肱三头肌",
+    steps: [
+      "弹力带固定在高处，双手握带，站远一步。",
+      "手臂伸直、肘微屈固定，先沉肩。",
+      "用背阔肌把带子拉到大腿前，停 1 秒；慢慢回。",
+      "2×15，肘角不变，不要变成屈肘下拉。"
+    ]
+  },
+  "肩胛引体 / 悬垂沉肩": {
+    mg: "背", tags: ["肩胛", "引体启动"], view: "back",
+    primary: ["upper-back", "trapezius"], secondary: ["biceps", "forearm"], p: "下斜方 / 菱形肌", s: "背阔肌 · 肱二头肌",
+    gif: "0688",
+    steps: [
+      "正握单杠悬垂，手臂伸直，肩胛放松。",
+      "不屈肘，只把肩胛向下、向后收，身体升高几厘米。",
+      "顶点停 1 秒，慢慢回到完全悬垂；2×8。",
+      "这是引体的启动练习，不追求拉得高。"
+    ],
+    rehab: [
+      "改善肩胛控制，让引体 / 划船先沉肩",
+      "改善上背无力、圆肩和肩胛翼状",
+      "给引体向上做启动练习",
+      "久坐、低头多的人很适合当热身"
+    ]
+  },
+  "弹力带下拉": {
+    mg: "背", tags: ["背阔肌", "弹力带"], view: "back",
+    primary: ["upper-back"], secondary: ["biceps"], p: "背阔肌", s: "肱二头肌",
+    steps: [
+      "弹力带固定在高处，双手握带，跪姿或站姿。",
+      "先沉肩，再屈肘把带子拉向胸口，肘贴身。",
+      "停 1 秒，慢慢送回；2×12，不要耸肩。"
+    ]
+  },
+  "悬垂放松": {
+    mg: "背", tags: ["放松", "悬垂"], view: "back",
+    primary: ["upper-back"], secondary: ["forearm"], p: "背阔肌 / 肩胛周围", s: "前臂",
+    steps: [
+      "双手正握单杠悬垂，手臂伸直，肩胛自然放松。",
+      "身体轻轻前后摆或左右晃，放松背部和肩。",
+      "30 秒，脚离地；肩痛就缩短时间。"
+    ]
+  },
+  "哑铃侧平举": {
+    mg: "肩", tags: ["三角肌中束", "轻重量"], view: "front",
+    primary: ["deltoids"], secondary: ["trapezius"], p: "三角肌中束", s: "斜方肌",
+    gif: "0334",
+    steps: [
+      "站姿，双手持 4–5kg 哑铃，掌心朝身体。",
+      "沉肩，肘微屈，用肘尖向两侧抬到肩高。",
+      "停 1 秒，慢慢下放；1×15，只找沉肩+肘带。"
+    ]
+  },
+  "面拉": {
+    mg: "肩", tags: ["后束", "肩袖"], view: "back",
+    primary: ["deltoids"], secondary: ["trapezius", "upper-back"], p: "三角肌后束 / 肩袖", s: "斜方肌中下束 · 菱形肌",
+    steps: [
+      "高位绳索装长绳，调到额头高，站远一步。",
+      "对握绳头，肘向两侧打开，拉向额头，肘与肩同高。",
+      "顶点外旋停 1 秒，慢慢回；1×15，最轻重量。"
+    ],
+    rehab: [
+      "改善圆肩 / 含胸，让肩胛骨后缩更自然",
+      "增强三角肌后束 / 肩袖稳定",
+      "推举、卧推前热身，减少肩前扣",
+      "长期伏案、上背无力的人优先"
+    ]
+  },
+  "髋绕环 / 90-90 转髋": {
+    mg: "臀", tags: ["髋", "灵活性"], view: "back",
+    primary: ["gluteal"], secondary: ["adductors", "hamstring"], p: "臀大肌 / 臀中肌", s: "内收肌 · 腘绳肌",
+    steps: [
+      "站姿，双手叉腰，脚固定，髋部顺时针/逆时针绕环。",
+      "每侧 8 次；幅度由小到大，膝不内扣。",
+      "90-90：坐地，双腿屈 90°，双膝倒向一侧，再换另一侧。",
+      "每侧 8 次，保持背部挺直。"
+    ]
+  },
+  "臀桥": {
+    mg: "臀", tags: ["臀大肌", "激活"], view: "back",
+    primary: ["gluteal"], secondary: ["hamstring", "lower-back"], p: "臀大肌", s: "腘绳肌 · 下背",
+    steps: [
+      "仰卧屈膝，双脚踩地与髋同宽，脚跟离臀约一掌。",
+      "先夹臀，再顶髋，肩-髋-膝成一直线。",
+      "顶点停 1 秒，慢慢下放；2×15。"
+    ]
+  },
+  "蚌式": {
+    mg: "臀", tags: ["臀中肌", "膝盖"], view: "back",
+    primary: ["gluteal"], secondary: ["adductors"], p: "臀中肌", s: "内收肌",
+    steps: [
+      "侧卧，屈膝约 90°，双脚并拢，弹力带套在膝上。",
+      "脚跟并拢，上侧膝向上打开，骨盆不后倒。",
+      "停 1 秒，慢慢合上；每侧 15 次，2 组。"
+    ]
+  },
+  "靠墙踝背屈": {
+    mg: "腿", tags: ["踝", "深蹲"], view: "front",
+    primary: ["tibialis"], secondary: ["calves"], p: "胫骨前肌 / 踝关节", s: "小腿",
+    steps: [
+      "面向墙站立，前脚掌离墙约 10cm，脚跟踩地。",
+      "屈膝向前顶墙，膝盖对准第二脚趾，脚跟不离地。",
+      "每侧 10 次；胫前有拉伸感即可。"
+    ]
+  },
+  "空杆深蹲 + 空杆 RDL": {
+    mg: "腿", tags: ["空杆", "动作模式"], view: "front",
+    primary: ["quadriceps"], secondary: ["gluteal", "hamstring"], p: "股四头肌 / 臀", s: "腘绳肌 · 臀大肌",
+    gif: "0043",
+    demoNote: "演示为深蹲部分；RDL 按下面步骤做。",
+    steps: [
+      "空杆深蹲：杠铃放斜方肌，双脚与肩同宽，空杆下蹲到低于水平，2×8。",
+      "空杆 RDL：空杆贴腿，髋后推，膝微屈，下放到膝下，2×10。",
+      "只过动作模式，不追求重量；背保持中立。"
+    ]
+  },
+  "递增热身组": {
+    mg: "全身", tags: ["热身组", "当天第一个动作"], body: false,
+    steps: [
+      "只做当天第一个动作；空杆/最轻重量 ×10。",
+      "50% 工作重量 ×8；70% ×5；85% ×2。",
+      "每组之间休息 1–2 分钟；最后一组后歇 2 分钟再开正式组。",
+      "重量按当天计划的第一个动作计算。"
+    ]
+  },
+  "门框胸大肌 / 胸小肌拉伸": {
+    mg: "胸", tags: ["拉伸", "胸"], view: "front",
+    primary: ["chest"], secondary: ["deltoids"], p: "胸大肌 / 胸小肌", s: "三角肌前束",
+    steps: [
+      "站在门框中间，前臂贴门框，肘略高于肩。",
+      "一脚向前，身体前倾，胸部有拉伸感；停 30 秒。",
+      "每侧 2 次；不要耸肩，不要拉到疼。"
+    ]
+  },
+  "上斜方拉伸": {
+    mg: "肩", tags: ["拉伸", "左侧多拉"], view: "back",
+    primary: ["trapezius"], secondary: ["neck"], p: "上斜方肌", s: "颈侧",
+    steps: [
+      "坐直，右手轻扶头左侧，左肩下沉。",
+      "头向右侧屈，左肩保持下沉，拉伸左颈/上斜方。",
+      "停 30 秒；左肩高，左 3 组、右 2 组。",
+      "动作轻，不要用手猛拉。"
+    ]
+  },
+  "肩胛提肌拉伸": {
+    mg: "肩", tags: ["拉伸", "左侧多拉"], view: "back",
+    primary: ["neck", "trapezius"], secondary: [], p: "肩胛提肌", s: "颈侧",
+    steps: [
+      "坐直，头向左转 45°，低头看向左膝。",
+      "右手轻扶后脑，向斜下方轻压；左肩下沉。",
+      "停 30 秒；左 3 组、右 2 组。",
+      "不要耸肩，疼痛就停。"
+    ]
+  }
+};
+
 function bodyMapSVG(view, primary, secondary) {
   var data = view === "back" ? window.BODY_BACK : window.BODY_FRONT;
   if (!data) return "";
@@ -2924,6 +3425,8 @@ function bodyMapSVG(view, primary, secondary) {
    GIF 不打包，选中后从 GitHub 按需取回并缓存在本机。 */
 var LOCAL_GIF_IDS = {};
 Object.keys(EX_GIF).forEach(function (k) { LOCAL_GIF_IDS[EX_GIF[k]] = true; });
+LOCAL_GIF_IDS["0688"] = true;
+LOCAL_GIF_IDS["0047"] = true;   /* 热身「空杆上斜卧推」的演示也打包在本机 */
 var EX_CDN = "https://cdn.jsdelivr.net/gh/hasaneyldrm/exercises-dataset@main/";
 
 var EX_PART_ZH = {
@@ -2988,9 +3491,11 @@ function exSearch(q, part, eq, limit) {
     var rec = list[i];
     if (part && rec.b !== part) continue;
     if (eq && rec.e !== eq) continue;
-    var score = 0, hit = 0;
+    var score = 0, hit = 0, zHit = false;
     if (raw) {
       var name = exLower(rec.n);
+      /* 动作库已经有中文名：中文直接命中中文名，优先于英文关键词翻译 */
+      if (rec.z && exLower(rec.z).indexOf(raw) >= 0) { score += 9; zHit = true; }
       if (/[a-z]/.test(raw) && name.indexOf(raw) >= 0) score += 6;
       for (var j = 0; j < terms.length; j++) if (name.indexOf(terms[j]) >= 0) { score += 3; hit++; }
       if (!score) continue;
@@ -2999,8 +3504,8 @@ function exSearch(q, part, eq, limit) {
     }
     /* 中文词组翻成两三个英文词时，先只留「每个词都对得上」的
        （绳索下压 → cable + pushdown），免得把 156 个 cable 动作全铺出来；
-       一个都对不上再放宽到「命中任意一个」。 */
-    if (raw && terms.length > 1 && hit < terms.length && !(name.indexOf(raw) >= 0 && /[a-z]/.test(raw))) {
+       一个都对不上再放宽到「命中任意一个」。中文名直接命中的不参与这条。 */
+    if (raw && terms.length > 1 && hit < terms.length && !zHit && !(name.indexOf(raw) >= 0 && /[a-z]/.test(raw))) {
       partial.push({ rec: rec, score: score });
       continue;
     }
@@ -3026,14 +3531,14 @@ function gifInfoFor(ex) {
   if (id) return { id: id, local: "ex-gifs/" + id + ".gif" };
   return null;
 }
-function applyExGif(eid, id) {
-  var ex = findEx(eid); if (!ex) return;
+function applyExGif(eid, id, exObj) {
+  var ex = exObj || findEx(eid); if (!ex) return;
   var rec = null;
   (window.EX_INDEX || []).some(function (r) { if (r.i === id) { rec = r; return true; } });
   if (!rec) return;
   ex.gifId = rec.i; ex.gifFile = rec.g; ex.gifName = rec.n;
   save("plan");
-  exInfoSheet(eid);
+  exInfoSheet(eid, ex);
 }
 function fetchDatasetGif(file) {
   var api = "https://api.github.com/repos/hasaneyldrm/exercises-dataset/contents/videos/" +
@@ -3082,8 +3587,8 @@ function loadRemoteGif(id, file) {
     if (loading) loading.textContent = "演示加载失败，先看部位图和步骤";
   });
 }
-function openExPicker(eid) {
-  var ex = findEx(eid); if (!ex) return;
+function openExPicker(eid, exObj) {
+  var ex = exObj || findEx(eid); if (!ex) return;
   if (!window.EX_INDEX || !window.EX_INDEX.length) {
     toast("动作库索引没加载，检查 exercise-index.js");
     return;
@@ -3124,7 +3629,7 @@ function openExPicker(eid) {
     box.innerHTML = list.map(function (r) {
       return '<button class="ex-pick-row" data-pickex="' + r.i + '">' +
         '<span class="ex-pick-tag">' + (EX_PART_ZH[r.b] || "动作") + "</span>" +
-        '<span class="ex-pick-main"><b>' + esc(r.n) + "</b><s>" +
+        '<span class="ex-pick-main"><b>' + esc(r.z || r.n) + "</b><s>" + esc(r.n) + " · " +
           (EX_TARGET_ZH[r.t] || esc(r.t || "")) + " · " + (EX_EQ_ZH[r.e] || esc(r.e || "")) +
         "</s></span><span class=\"chev\">›</span></button>";
     }).join("");
@@ -3154,12 +3659,12 @@ function openExPicker(eid) {
     if (!rec) return;
     ex.gifId = rec.i; ex.gifFile = rec.g; ex.gifName = rec.n;
     save("plan");
-    exInfoSheet(eid);   /* 直接换回详情；先 closeSheet 的话，它的延时清空会把新内容抹掉 */
+    exInfoSheet(eid, ex);   /* 直接换回详情；先 closeSheet 的话，它的延时清空会把新内容抹掉 */
   };
 }
 
-function exInfoSheet(eid) {
-  var ex = findEx(eid); if (!ex) return;
+function exInfoSheet(eid, exObj) {
+  var ex = exObj || findEx(eid); if (!ex) return;
   var last = lastRecord(eid, ds());
   var best = bestE1RM(eid, ds());
   var h = "";
@@ -3193,7 +3698,7 @@ function exInfoSheet(eid) {
         ? '<div class="ex-suggest-sub">可能是下面这些，点一下确认</div>' + sugg.map(function (r) {
             return '<button class="ex-suggest-row" data-usesug="' + r.i + '">' +
               '<span class="ex-suggest-tag">' + (EX_PART_ZH[r.b] || "动作") + '</span>' +
-              '<span class="ex-suggest-main"><b>' + esc(r.n) + '</b><s>' +
+              '<span class="ex-suggest-main"><b>' + esc(r.z || r.n) + '</b><s>' + esc(r.n) + " · " +
                 (EX_TARGET_ZH[r.t] || esc(r.t || "")) + " · " + (EX_EQ_ZH[r.e] || esc(r.e || "")) +
               '</s></span><span class="chev">›</span></button>';
           }).join("")
@@ -3213,7 +3718,6 @@ function exInfoSheet(eid) {
       '<div class="ex-muscle-info">' +
         '<div class="em-row"><span class="em-dot p"></span><div><small>主练</small><b>' + esc(body.p) + '</b></div></div>' +
         '<div class="em-row"><span class="em-dot s"></span><div><small>协同</small><b>' + esc(body.s) + '</b></div></div>' +
-        '<div class="em-note">红色 = 主练 · 橙色 = 协同</div>' +
       '</div>' +
     '</div></div>';
 
@@ -3222,6 +3726,18 @@ function exInfoSheet(eid) {
       '<div class="ex-rehab-h"><span class="ex-rehab-badge">功能性 · 康复</span><b>可以改善</b></div><ul>' +
       EX_REHAB[eid].map(function (x) { return "<li>" + esc(x) + "</li>"; }).join("") + '</ul></div></div>';
   }
+
+  /* 动作步骤：默认动作走 EX_STEPS，自己加的动作走 ex.steps（编辑时可填） */
+  var steps = (ex.steps && ex.steps.length) ? ex.steps : (EX_STEPS[eid] || []);
+  if (steps.length) {
+    h += '<div class="sec" style="margin-top:16px"><div class="sec-t">动作步骤</div>' +
+      '<div class="card steps-card">' +
+      steps.map(function (s, i) {
+        return '<div class="step"><span class="step-n">' + (i + 1) + '</span><p>' + esc(s) + "</p></div>";
+      }).join("") +
+      '<div class="steps-foot">照这个顺序做；重量以能保持动作不变形为准。</div></div></div>';
+  }
+
   h += '<div class="ex-source">' + (gifInfo ? "动作演示 © Gym visual · 数据集 hasaneyldrm/exercises-dataset；" : "") +
     "部位示意图来自 react-native-body-highlighter（MIT）。</div>";
 
@@ -3274,17 +3790,14 @@ function exInfoSheet(eid) {
   if (isCustom) {
     $("#sheetBody").onclick = function (e) {
       var u = e.target.closest("[data-usesug]");
-      if (u) { applyExGif(eid, u.getAttribute("data-usesug")); return; }
+      if (u) { applyExGif(eid, u.getAttribute("data-usesug"), ex); return; }
       if (e.target.closest("[data-pickopen]") || e.target.closest("[data-gifchange]")) {
-        openExPicker(eid); return;
+        openExPicker(eid, ex); return;
       }
       if (e.target.closest("[data-gifremove]")) {
-        var x = findEx(eid);
-        if (x) {
-          x.gifId = null; x.gifFile = null; x.gifName = null;
-          save("plan");
-          exInfoSheet(eid);
-        }
+        ex.gifId = null; ex.gifFile = null; ex.gifName = null;
+        save("plan");
+        exInfoSheet(eid, ex);
       }
     };
   }
@@ -3293,6 +3806,66 @@ function exInfoSheet(eid) {
 /* ---------- 计划编辑：加 / 改 / 排序 / 删 ----------
    之前这些按钮只在 HTML 里生成了，事件里根本没有对应分支，
    点下去毫无反应 —— 所以「跟贴纸一样」。 */
+
+/* 删除动作不丢历史：动作定义挪进 D.plan.archived，训练记录本来就在
+   D.logs 里按动作 id 存着。以后重新加同名动作 / 从档案里恢复，
+   还是同一个 id，历史记录直接接上。 */
+function archList() {
+  if (!D.plan.archived || !(D.plan.archived instanceof Array)) D.plan.archived = [];
+  return D.plan.archived;
+}
+function archiveEx(ex, dayId) {
+  var list = archList().filter(function (a) { return a.ex.id !== ex.id; });
+  list.unshift({ ex: ex, dayId: dayId, at: Date.now() });
+  D.plan.archived = list;
+}
+function restoreArchived(i) {
+  var list = archList(), a = list[i];
+  if (!a) return false;
+  var day = findDay(a.dayId);
+  if (!day) day = findDay(U.planDay);
+  if (!day) day = D.plan.days[0];
+  if (!day) return false;
+  if (!day.ex.some(function (x) { return x.id === a.ex.id; })) day.ex.push(a.ex);
+  list.splice(i, 1);
+  save("plan");
+  toast("已恢复「" + a.ex.n + "」");
+  render();
+  return true;
+}
+function archivedSheet() {
+  var list = archList();
+  var h = "";
+  if (!list.length) {
+    h = '<div class="note">还没有删除过动作。<br>删除动作时，它和它的训练记录会留在这里，以后可以查看或恢复。</div>';
+  } else {
+    h = '<div class="sec"><div class="card">' + list.map(function (a, i) {
+      var ex = a.ex;
+      var dt = new Date(a.at);
+      var when = (dt.getMonth() + 1) + "月" + dt.getDate() + "日";
+      return '<div class="row ed-row">' +
+        '<div class="rl" data-archinfo="' + i + '"><div class="rt" style="font-size:16px">' + esc(ex.n) + "</div>" +
+        '<div class="rs">' + esc(ex.mg) + " · " + ex.s + "×" + esc(ex.r) + " · 删除于 " + when + " · 记录保留</div></div>" +
+        '<button class="qb gray mini" data-archrestore="' + i + '">恢复</button></div>';
+    }).join("") + '</div></div>';
+    h += '<div class="note">点动作名字可以看详情、步骤和历史记录；点「恢复」放回原来那一天。' +
+      '<br>重新添加同名动作也会自动接上原来的记录。</div>';
+  }
+  openSheet("已删除的动作", h, null, "关闭");
+  $("#sheetBody").onclick = function (e) {
+    var info = e.target.closest("[data-archinfo]");
+    if (info) {
+      var a = archList()[parseInt(info.getAttribute("data-archinfo"), 10)];
+      if (a) exInfoSheet(a.ex.id, a.ex);
+      return;
+    }
+    var rb = e.target.closest("[data-archrestore]");
+    if (rb) {
+      if (restoreArchived(parseInt(rb.getAttribute("data-archrestore"), 10))) closeSheet();
+    }
+  };
+}
+
 function dayEditorSheet(dayId) {
   var day = findDay(dayId); if (!day) return;
   U.delArm = null;   /* 上次上膛没点的，别留到这次 */
@@ -3302,6 +3875,7 @@ function dayEditorSheet(dayId) {
     var t = e.target.closest("[data-act]"); if (!t) return;
     var a = t.getAttribute("data-act"), id = t.getAttribute("data-id");
     if (a === "addEx") { exEditorSheet(null, dayId); return; }
+    if (a === "openArch") { archivedSheet(); return; }
     if (a === "edEx") { exEditorSheet(id, dayId); return; }
     var i = -1;
     day.ex.forEach(function (x, k) { if (x.id === id) i = k; });
@@ -3320,9 +3894,12 @@ function dayEditorSheet(dayId) {
         return;
       }
       U.delArm = null;
+      var removed = null;
+      day.ex.forEach(function (x) { if (x.id === id) removed = x; });
       day.ex = day.ex.filter(function (x) { return x.id !== id; });
+      if (removed) archiveEx(removed, dayId);
       save("plan"); refreshSheet(); render();
-      toast("已删除");
+      toast("已删除 · 记录留在「已删除的动作」里");
     }
   };
 }
@@ -3343,7 +3920,12 @@ function dayEditorHTML(day) {
   });
   h += "</div></div>";
   h += '<div class="pad" style="margin-top:14px"><button class="btn sec sm" data-act="addEx">+ 添加动作</button></div>';
-  h += '<div class="note">点动作名字可以改名称、部位、组数、次数、休息和要点。</div>';
+  if (archList().length) {
+    h += '<div class="sec" style="margin-top:14px"><div class="card">' +
+      '<div class="row" data-act="openArch"><div class="rl"><div class="rt">已删除的动作</div>' +
+      '<div class="rs">' + archList().length + ' 个 · 训练记录都还在，可以查看或恢复</div></div><span class="chev">›</span></div></div></div>';
+  }
+  h += '<div class="note">点动作名字可以改名称、部位、组数、次数、休息和要点。删除的动作会进「已删除的动作」，记录不丢。</div>';
   return h;
 }
 
@@ -3359,6 +3941,11 @@ function exEditorSheet(eid, dayId) {
   h += '<div class="fld"><label>目标次数</label><input type="text" id="edReps" value="' + esc(ex.r) + '" placeholder="6–8 / 12 / 10/侧"></div>';
   h += '<div class="fld"><label>组间休息（秒）</label><input class="num" type="number" id="edRest" value="' + ex.rest + '" step="15"></div>';
   h += "</div>";
+  var curSteps = (ex.steps && ex.steps.length) ? ex.steps : (EX_STEPS[ex.id] || []);
+  h += '<div class="sec" style="margin-top:16px"><div class="sec-t">动作步骤（每行一步）</div><div class="card">' +
+    '<div style="padding:12px var(--gap)"><textarea id="edSteps" placeholder="比如：&#10;坐下，双脚踩实&#10;呼气把把手拉到腹部" style="width:100%;border:none;background:transparent;font-size:16px;line-height:1.6;min-height:110px;resize:none;outline:none">' +
+    esc(curSteps.join("\n")) + "</textarea></div></div>" +
+    '<div class="note">详情页会按 1、2、3 排出来；留空就不显示步骤。换行分隔，一行一步。</div></div>';
   h += '<div class="sec" style="margin-top:16px"><div class="sec-t">动作要点</div><div class="card">' +
     '<div style="padding:12px var(--gap)"><textarea id="edCue" style="width:100%;border:none;background:transparent;font-size:16px;line-height:1.5;min-height:70px;resize:none;outline:none">' + esc(ex.c || "") + "</textarea></div></div>" +
     '<div class="note">用「 · 」隔开的每一段，在训练页会显示成一行整齐的小标签。<br>用 &lt;b&gt;加粗&lt;/b&gt; 标重点。</div></div>';
@@ -3371,14 +3958,32 @@ function exEditorSheet(eid, dayId) {
     ex.r = $("#edReps").value.trim() || "8–12";
     ex.rest = clamp(parseInt($("#edRest").value, 10) || 90, 0, 600);
     ex.c = $("#edCue").value.trim();
-    if (isNew) { var d = findDay(dayId); if (d) d.ex.push(ex); }
+    var stepsRaw = $("#edSteps").value.split(/\n+/).map(function (x) { return x.trim(); }).filter(Boolean);
+    if (stepsRaw.length) ex.steps = stepsRaw; else delete ex.steps;
+
+    var relinked = false;
+    if (isNew) {
+      var d = findDay(dayId);
+      /* 同名同部位的老动作如果删过，直接沿用它的 id —— 训练记录不会断 */
+      var old = archList().filter(function (a) { return a.ex.n === ex.n && a.ex.mg === ex.mg; })[0];
+      if (old) {
+        var keep = old.ex;
+        keep.n = ex.n; keep.mg = ex.mg; keep.s = ex.s; keep.r = ex.r;
+        keep.rest = ex.rest; keep.c = ex.c;
+        if (ex.steps) keep.steps = ex.steps;
+        D.plan.archived = archList().filter(function (a) { return a !== old; });
+        ex = keep;
+        relinked = true;
+      }
+      if (d) d.ex.push(ex);
+    }
     save("plan");
     if (dayId) {   /* 从某一天的编辑里进来的，存完回到那一天 */
-      toast(isNew ? "已添加「" + ex.n + "」" : "已保存");
+      toast(relinked ? "已恢复「" + ex.n + "」和原来的记录" : (isNew ? "已添加「" + ex.n + "」" : "已保存"));
       dayEditorSheet(dayId);
       return "keep";
     }
-    toast("已保存");
+    toast(relinked ? "已恢复「" + ex.n + "」和原来的记录" : "已保存");
   }, isNew ? "添加" : "保存");
   if (isNew) setTimeout(function () { var e = $("#edName"); if (e) e.focus(); }, 350);
 }
@@ -3409,11 +4014,12 @@ function warmEditorHTML() {
     h += '<div class="row">' +
       '<div class="rl" data-act="edWarm" data-i="' + i + '"><div class="rt" style="font-size:16px">' + esc(p[0]) + "</div>" +
       (p[1] ? '<div class="rs">' + esc(p[1]) + "</div>" : "") + "</div>" +
+      '<button class="qb gray mini" data-warm="' + esc(p[0]) + '">步骤</button>' +
       '<button class="qb gray mini" data-act="rmWarm" data-i="' + i + '">✕</button></div>';
   });
   h += "</div>";
   h += '<div class="pad" style="margin-top:14px"><button class="btn sec sm" data-act="addWarm">+ 添加热身项</button></div>';
-  h += '<div class="note">点热身项可以改名字和说明。上面切换「每次 / 胸 / 背 / 肩 / 腿 / 递增 / 训练后」，就是训练页里那几组。</div>';
+  h += '<div class="note">点名字可以改说明；点「步骤」看详细动作。上面切换「每次 / 胸 / 背 / 肩 / 腿 / 递增 / 训练后」，就是训练页里那几组。</div>';
   return h;
 }
 function warmItemSheet(i) {
