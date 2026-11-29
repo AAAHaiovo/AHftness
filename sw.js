@@ -1,13 +1,13 @@
 /* Service Worker —— 让 App 离线也能用
    策略：安装时把静态文件全部缓存；之后优先走缓存，后台悄悄更新。 */
-var CACHE = "fitness-v28";
+var CACHE = "fitness-v29";
 var ASSETS = [
   "./",
   "./index.html",
-  "./style.css?v=28",
-  "./app.js?v=28",
-  "./exercise-index.js?v=28",
-  "./body-paths.js?v=28",
+  "./style.css?v=29",
+  "./app.js?v=29",
+  "./exercise-index.js?v=29",
+  "./body-paths.js?v=29",
   "./manifest.webmanifest",
   "./icons/icon-180.png",
   "./icons/icon-192.png",
@@ -31,7 +31,8 @@ var ASSETS = [
   "./ex-gifs/2133.gif",
   "./ex-gifs/0175.gif",
   "./ex-gifs/0688.gif",
-  "./ex-gifs/0047.gif"
+  "./ex-gifs/0047.gif",
+  "./ex-gifs/0276.gif"
 ];
 
 self.addEventListener("install", function (e) {

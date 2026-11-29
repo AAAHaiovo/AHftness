@@ -3437,6 +3437,33 @@ var WARM_DETAILS = {
       "停 30 秒；左 3 组、右 2 组。",
       "不要耸肩，疼痛就停。"
     ]
+  },
+  "90/90 呼吸": {
+    mg: "核心", tags: ["呼吸", "核心", "骨盆"], view: "front",
+    primary: ["abs"], secondary: ["obliques", "lower-back"],
+    p: "膈肌 · 盆底肌 · 腹横肌", s: "腘绳肌 · 腹斜肌 · 竖脊肌",
+    steps: [
+      "仰卧，双脚踩墙或凳，髋和膝都约 90°，双膝夹球/枕头。",
+      "呼气，尾骨轻轻卷起（骨盆后倾），腰贴地，肋骨向下收。",
+      "鼻吸气 4 秒，感觉肋骨向两侧和后背 360° 打开；停 1–2 秒。",
+      "缩唇呼气 6 秒，肋骨继续向下、向内收，腰保持贴地。",
+      "8–10 次 × 2–3 组；脚跟轻蹬墙，不要用腰顶。"
+    ],
+    note: "不是用力吸肚子：是呼气时肋骨下降、骨盆后倾。"
+  },
+  "死虫式": {
+    mg: "核心", tags: ["核心", "抗伸展", "腰痛"], view: "front",
+    primary: ["abs"], secondary: ["obliques"],
+    p: "腹横肌 · 腹直肌", s: "腹斜肌 · 多裂肌 · 髋屈肌",
+    gif: "0276",
+    steps: [
+      "仰卧，双臂伸向天花板，髋膝各 90°，小腿平行地面。",
+      "呼气收肋骨、腰贴地，先做一次骨盆后倾，保持这个平腰。",
+      "慢慢伸出对侧手和腿（右手+左腿），只到腰不离地；呼气。",
+      "停 1–2 秒，吸气收回；换另一侧。",
+      "每侧 8–10 次；腰一拱就缩小幅度，或先只动腿。"
+    ],
+    note: "腰离地就说明核心没兜住：缩小幅度，不要追求手脚贴地。"
   }
 };
 
@@ -3717,12 +3744,50 @@ var WARM_EXTRA = {
       "改善长期低头、耸肩造成的上颈段紧张",
       "左 3 组、右 2 组；不要用手猛拉"
     ]
+  },
+  "90/90 呼吸": {
+    p: "膈肌 · 盆底肌 · 腹横肌", s: "腹斜肌 · 多裂肌 · 腘绳肌",
+    primary: ["abs"], secondary: ["obliques"],
+    tags: ["呼吸", "核心", "骨盆"],
+    rehab: [
+      "改善肋骨外翻、骨盆前倾与「顶腰」代偿",
+      "重建膈肌—盆底—腹横肌的协同，补核心「内胆」",
+      "减少浅层呼吸与颈肩代偿，缓解久坐后的腰背紧",
+      "产后核心恢复、腰痛康复的常用基础练习（先排除禁忌）",
+      "让呼吸从胸式转回膈式，降低整体紧张感"
+    ]
+  },
+  "死虫式": {
+    p: "腹横肌 · 腹直肌", s: "腹斜肌 · 多裂肌 · 髋屈肌",
+    primary: ["abs"], secondary: ["obliques"],
+    tags: ["核心", "抗伸展", "腰痛"],
+    rehab: [
+      "训练抗伸展核心稳定，保护腰椎",
+      "改善腰痛、骨盆控制与躯干—四肢协调",
+      "比卷腹少脊柱屈曲，常用于腰痛康复（需专业评估）",
+      "提升深蹲、硬拉、跑步时的核心力量传递",
+      "产后 / 腹部术后先获得医生许可"
+    ]
   }
 };
+function warmCanon(name) {
+  var k = String(name == null ? "" : name).toLowerCase().replace(/[\s_\-]/g, "");
+  var map = {
+    "90/90呼吸": "90/90 呼吸",
+    "9090呼吸": "90/90 呼吸",
+    "90/90breathing": "90/90 呼吸",
+    "90/90呼吸法": "90/90 呼吸",
+    "死虫": "死虫式",
+    "死虫子": "死虫式",
+    "deadbug": "死虫式"
+  };
+  return map[k] || name;
+}
 function warmInfo(name) {
-  var base = WARM_DETAILS[name];
+  var key = warmCanon(name);
+  var base = WARM_DETAILS[key];
   if (!base) return null;
-  var ext = WARM_EXTRA[name];
+  var ext = WARM_EXTRA[key];
   if (!ext) return base;
   var out = {}, k;
   for (k in base) if (Object.prototype.hasOwnProperty.call(base, k)) out[k] = base[k];
@@ -3780,6 +3845,7 @@ var LOCAL_GIF_IDS = {};
 Object.keys(EX_GIF).forEach(function (k) { LOCAL_GIF_IDS[EX_GIF[k]] = true; });
 LOCAL_GIF_IDS["0688"] = true;
 LOCAL_GIF_IDS["0047"] = true;   /* 热身「空杆上斜卧推」的演示也打包在本机 */
+LOCAL_GIF_IDS["0276"] = true;   /* 热身「死虫式」的演示也打包在本机 */
 var EX_CDN = "https://cdn.jsdelivr.net/gh/hasaneyldrm/exercises-dataset@main/";
 
 var EX_PART_ZH = {
