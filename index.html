@@ -33,7 +33,7 @@
 })();
 </script>
 
-<link rel="stylesheet" href="style.css?v=38">
+<link rel="stylesheet" href="style.css?v=41">
 </head>
 <body>
 
@@ -119,9 +119,17 @@
   <img id="lbImg" alt="">
 </div>
 
-<script src="exercise-index.js?v=38"></script>
-<script src="body-paths.js?v=38"></script>
-<script src="app.js?v=38"></script>
+<script>
+  /* 登录服务地址：部署「登录服务-可上传」后，把地址填在这里。
+     留空 = 不启用登录，App 保持纯本地。示例：
+     window.AH_AUTH_BASE = "https://auth.example.com"; */
+  window.AH_AUTH_BASE = "";
+</script>
+<script src="auth.js?v=41"></script>
+<script src="auth-ui.js?v=41"></script>
+<script src="exercise-index.js?v=41"></script>
+<script src="body-paths.js?v=41"></script>
+<script src="app.js?v=41"></script>
 <script>
 /* 如果 9 秒还没画出 App（常见于旧 Service Worker 缓存了坏文件），
    不让它一直停在「正在加载」：给一个强制更新按钮。

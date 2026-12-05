@@ -5378,6 +5378,8 @@ function settingsSheet(fromDiet) {
       '<span class="tick">✓</span></div>';
   });
   h += "</div></div>";
+  /* 账号：只有配了后端地址、登录功能启用时才有这一块 */
+  if (window.AuthUI) h += AuthUI.accountRows();
 
   h += '<div class="sec"><div class="sec-t">训练反馈</div><div class="card">';
   [
@@ -5415,6 +5417,13 @@ function settingsSheet(fromDiet) {
     var r = e.target.closest("[data-act]"); if (!r) return;
     var a = r.getAttribute("data-act");
     if (a === "openGoals") { goalSheet(); }
+    else if (a === "authOpen") { closeSheet(); setTimeout(function () { AuthUI.open(); }, 320); }
+    else if (a === "authLogout") {
+      Auth.logout().then(function () {
+        toast("已退出登录");
+        settingsSheet(fromDiet);
+      });
+    }
     else if (a === "export") { closeSheet(); doExport(); }
     else if (a === "import") { closeSheet(); doImport(); }
     else if (a === "wipe") { closeSheet(); doWipe(); }
@@ -5892,6 +5901,10 @@ render();
 
 loadAll().then(function () {
   render();
+  /* 恢复登录态：只恢复，不弹登录页，断网也照常进 App */
+  if (window.Auth && Auth.enabled()) {
+    Auth.boot().then(function () { if (U.tab) render(); });
+  }
   if (!Store.ok()) {
     setTimeout(function () { toast("存储受限：照片功能不可用，但记录仍会保存"); }, 900);
   }
