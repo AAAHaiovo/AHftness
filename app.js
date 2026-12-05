@@ -467,7 +467,9 @@ var U = {                       // 界面状态（不持久化）
   pickedDay: null,              // 「换一天」选的训练日；还没真正开始训练时不写 logs
   calPickYear: null,            // 日历长按年月时，选择器里的年份
   warmOpen: false,              // 训练页「热身」是否展开（看详情回来还保持展开）
-  warmAfterOpen: false          // 训练页「训练后拉伸」是否展开
+  warmAfterOpen: false,         // 训练页「训练后拉伸」是否展开
+  foodQ: "",                    // 「记一顿」搜索框里的字（切分类/点菜都不清空）
+  focusPick: false              // 专注模式里是否开着「换动作」面板
 };
 
 var READY = false;
@@ -987,6 +989,10 @@ function openSheet(title, bodyHTML, onDone, doneLabel) {
     void sb.offsetWidth;
     sb.classList.add("sheet-swap");
   }
+  /* 上一次弹层可能把顶栏改过（比如记录体重的圆形 ✕），这里全部复位 */
+  var cb0 = $("#sheetCancel"), db0 = $("#sheetDone");
+  if (cb0) cb0.style.visibility = "";
+  if (db0) { db0.classList.remove("sheet-x"); db0.style.width = ""; db0.style.height = ""; db0.style.minWidth = ""; db0.style.padding = ""; }
   $("#sheetDone").textContent = doneLabel || "完成";
   $("#sheetDone").style.visibility = onDone ? "visible" : "hidden";
   sheetOnDone = onDone;
@@ -2090,6 +2096,10 @@ document.addEventListener("click", function (e) {
     case "focusUndo": Focus.undo(); break;
     case "focusRestPlus": Focus.addRest(30); break;
     case "focusRestSkip": Focus.skipRest(); break;
+    case "focusSkipEx": Focus.skipExercise(); break;
+    case "focusPickOpen": Focus.openPick(); break;
+    case "focusPickClose": Focus.closePick(); break;
+    case "focusPickEx": Focus.pick(t.getAttribute("data-ex")); break;
     case "focusExit": Focus.exit(); break;
     case "focusExitConfirm": Focus.close(); break;
     case "focusLock": Focus.openLock(); break;
@@ -2098,6 +2108,7 @@ document.addEventListener("click", function (e) {
     case "focusClose": Focus.close(); break;
     case "end":
       var lg = D.logs[ds()];
+      Rest.stop();                       /* 结束训练就不再倒计时了 */
       if (lg) { lg.end = Date.now(); save("logs"); render(); toast("训练完成 🎉"); }
       break;
     case "reopen":
@@ -2349,7 +2360,8 @@ var Focus = (function () {
     on: false, mode: "focus", eid: null, si: null,
     restEnd: 0, restTotal: 0, restTick: null, warned: false,
     undo: null, undoT: null, lastDone: null,
-    exitArmed: false, exitT: null, clock: null, closeT: null
+    exitArmed: false, exitT: null, clock: null, closeT: null,
+    pick: false
   };
 
   function root() { return $("#focusRoot"); }
@@ -2377,6 +2389,36 @@ var Focus = (function () {
       var arr = ensureSets(today(), ex);
       return arr.length > 0 && arr.every(function (s) { return s.d; });
     });
+  }
+  /* 跳过这个动作：把它的组都标成完成但不写数字，然后开始休息、进入下一个动作。
+     历史曲线只统计有重量的组，所以跳过的动作不会污染数据。 */
+  function skipExercise() {
+    var c = current(); if (!c) return;
+    var arr = c.arr;
+    if (!arr.some(function (s) { return !s.d; })) { toast("这个动作已经做完了"); return; }
+    arr.forEach(function (s) { s.d = true; });
+    save("logs");
+    vibrate([60, 40, 60]);
+    S.undo = { eid: c.eid, si: null, label: "跳过「" + c.ex.n + "」" };
+    clearTimeout(S.undoT);
+    S.undoT = setTimeout(function () {
+      S.undo = null;
+      if (S.on) render();
+    }, 5000);
+    stopRest();
+    var next = nextFrom(c.eid, arr.length - 1);
+    if (!next) { S.lastDone = null; S.mode = "done"; render(); return; }
+    /* 休息页要用 lastDone 找「下一组」，所以跳过时把它设成本动作最后一组。
+       以前这里清成 null，render() 会把 rest 退回收起状态。 */
+    S.lastDone = { eid: c.eid, si: arr.length - 1 };
+    S.mode = "rest";
+    S.eid = next.eid; S.si = next.si;
+    S.restTotal = (c.ex.rest || 90);
+    S.restEnd = Date.now() + S.restTotal * 1000;
+    S.warned = false;
+    render();
+    startRestTick();
+    toast("已跳过「" + c.ex.n + "」");
   }
   function mmss(sec) {
     sec = Math.max(0, Math.round(sec));
@@ -2515,7 +2557,9 @@ var Focus = (function () {
       '</div>' +
       '<div class="focus-dock">' +
         exitBar() + (S.exitArmed ? "" : undoBar()) +
-        '<div class="focus-dock-h"><b>调整本组数据</b></div>' +
+        '<div class="focus-dock-h"><b>调整本组数据</b>' +
+          '<span class="fdh-acts"><button data-act="focusPickOpen">换动作</button>' +
+          '<button data-act="focusSkipEx">跳过这个动作</button></span></div>' +
         '<div class="focus-data">' +
           '<div class="focus-cell"><label>重量 KG</label><div class="focus-value">' + wTxt + '</div><div class="focus-steps">' +
             '<button data-act="focusStep" data-f="w" data-v="-2.5" aria-label="重量减 2.5">−</button>' +
@@ -2616,14 +2660,36 @@ var Focus = (function () {
 
   function render() {
     if (!S.on) return;
-    if (S.mode === "focus" && allDone()) S.mode = "done";
+    if (S.mode === "focus" && allDone() && !S.pick) S.mode = "done";
     if (S.mode === "rest" && !S.lastDone) S.mode = "focus";
-    var html = S.mode === "rest" ? restHTML()
+    var html = S.pick && S.mode !== "rest" ? pickHTML()
+      : S.mode === "rest" ? restHTML()
       : S.mode === "lock" ? lockHTML()
       : S.mode === "done" ? doneHTML()
       : focusHTML();
     root().innerHTML = html;
     root().hidden = false;
+  }
+  /* 换动作面板：列出今天还没做完的动作，点一个就切过去 */
+  function pickHTML() {
+    var info = dayInfo();
+    if (!info) return focusHTML();
+    var d = info.d;
+    var rows = d.ex.map(function (ex, i) {
+      var arr = ensureSets(today(), ex);
+      var doneN = arr.filter(function (s) { return s.d; }).length;
+      var finished = arr.length && doneN === arr.length;
+      return '<button class="focus-pick-row' + (finished ? " done" : "") + '" data-act="focusPickEx" data-ex="' + ex.id + '">' +
+        '<span class="fpr-n">' + (i + 1) + '</span>' +
+        '<span class="fpr-i"><b>' + esc(ex.n) + '</b><span>' + ex.s + ' 组 · ' + doneN + '/' + arr.length + ' 完成</span></span>' +
+        '<span class="fpr-chev">' + (finished ? "✓" : "›") + '</span></button>';
+    }).join("");
+    return top('<b>换动作</b>') +
+      '<div class="focus-pick">' +
+        '<div class="focus-pick-h">今天还有这些动作，点一个直接过去</div>' +
+        '<div class="focus-pick-list">' + rows + '</div>' +
+        '<button class="focus-main ghost" data-act="focusPickClose">回到刚才的动作</button>' +
+      '</div>';
   }
 
   function updateClock() {
@@ -2817,6 +2883,7 @@ var Focus = (function () {
     var next = nextFrom(c.eid, c.si);
     if (!next) {
       stopRest();
+      S.lastDone = null;          /* 最后一组做完不再起休息倒计时，直接收尾 */
       S.mode = "done";
       render();
       return;
@@ -2834,13 +2901,20 @@ var Focus = (function () {
     if (!S.undo) return;
     var u = S.undo;
     var lg = D.logs[today()];
-    if (lg && lg.ex && lg.ex[u.eid] && lg.ex[u.eid][u.si]) lg.ex[u.eid][u.si].d = false;
+    if (lg && lg.ex && lg.ex[u.eid]) {
+      if (u.si == null) {
+        /* 撤销「跳过动作」：把整个动作的完成标记清掉 */
+        (lg.ex[u.eid] || []).forEach(function (s) { if (!s.w && !s.r) s.d = false; });
+      } else if (lg.ex[u.eid][u.si]) {
+        lg.ex[u.eid][u.si].d = false;
+      }
+    }
     save("logs");
     S.undo = null; clearTimeout(S.undoT);
     stopRest();
-    S.mode = "focus"; S.eid = u.eid; S.si = u.si; S.lastDone = null;
+    S.mode = "focus"; S.eid = u.eid; S.si = (u.si == null ? 0 : u.si); S.lastDone = null;
     render();
-    toast("已撤销上一组");
+    toast(u.si == null ? "已撤销跳过" : "已撤销上一组");
   }
 
   function addRest(sec) {
@@ -2871,6 +2945,7 @@ var Focus = (function () {
   }
   function endWorkout() {
     var lg = D.logs[today()];
+    stopRest();                     /* 先停掉组间休息倒计时，再收尾 */
     if (lg) { lg.end = Date.now(); save("logs"); }
     close();
     toast("训练完成 🎉");
@@ -2879,6 +2954,21 @@ var Focus = (function () {
   function closeLock() {
     S.mode = S.restTick ? "rest" : (allDone() ? "done" : "focus");
     render();
+  }
+  /* 专注模式里临时换动作：打开面板，选中另一个动作直接从第 1 组开始 */
+  function openPick() { S.pick = true; render(); }
+  function closePick() { S.pick = false; render(); }
+  function pickExercise(eid) {
+    var info = dayInfo(); if (!info) return;
+    if (!findDay(info.lg.dayId) || info.d.ex.map(function (x) { return x.id; }).indexOf(eid) < 0) return;
+    stopRest();
+    S.pick = false;
+    S.lastDone = null;
+    S.eid = eid; S.si = 0;
+    S.undo = null;
+    S.mode = "focus";
+    render();
+    toast("换到「" + (findEx(eid) || {}).n + "」");
   }
 
   document.addEventListener("visibilitychange", function () {
@@ -2891,6 +2981,7 @@ var Focus = (function () {
   return {
     enter: enter, close: close, render: render, step: step, complete: complete,
     undo: undo, addRest: addRest, skipRest: skipRest, exit: exit,
+    skipExercise: skipExercise, pick: pickExercise, openPick: openPick, closePick: closePick,
     endWorkout: endWorkout, openLock: openLock, closeLock: closeLock,
     get on() { return S.on; }
   };
@@ -4565,18 +4656,75 @@ function warmItemSheet(i) {
 function weightSheet() {
   var t = ds();
   var cur = D.weight[t];
-  var h = '<div class="card"><div class="fld"><label>体重（kg）</label><input class="num" type="text" inputmode="decimal" id="wIn" placeholder="70.0" value="' + (cur == null ? "" : cur) + '" autofocus></div></div>';
-  h += '<div class="note">' + t.slice(5).replace("-", "月") + "日 · 建议固定在早上、空腹、上完厕所后称</div>";
-  openSheet("记录体重", h, function () {
+  var h = "";
+  var d = parseD(t);
+  h += '<div class="wt-card">' +
+    '<div class="wt-date">今天 · ' + (d.getMonth() + 1) + "月" + d.getDate() + '日</div>' +
+    '<div class="wt-row">' +
+      '<button class="wt-step" data-act="wStep" data-v="-0.1" aria-label="减 0.1">−</button>' +
+      '<div class="wt-val" data-act="wEdit">' +
+        '<input id="wIn" class="wt-input" type="text" inputmode="decimal" autocomplete="off" placeholder="70.0" value="' +
+          (cur == null ? "" : cur) + '"><span class="wt-unit">kg</span>' +
+      '</div>' +
+      '<button class="wt-step" data-act="wStep" data-v="0.1" aria-label="加 0.1">+</button>' +
+    '</div>' +
+    '</div>';
+  h += '<div class="wt-hint">建议固定在早上、空腹、上完厕所后称。单日波动很正常。</div>';
+  h += '<button class="wt-save" data-act="wSave">保存</button>';
+
+  /* onDone 传 null：顶部不再有「完成」，保存走下面那条整宽按钮 */
+  openSheet("记录体重", h, null, "关闭");
+  /* 顶栏只留右边一个圆形 ✕，跟参考图一致 */
+  var cancelBtn = $("#sheetCancel");
+  if (cancelBtn) cancelBtn.style.visibility = "hidden";
+  var doneBtn = $("#sheetDone");
+  if (doneBtn) {
+    doneBtn.style.visibility = "visible";
+    doneBtn.textContent = "✕";
+    doneBtn.classList.add("sheet-x");
+  }
+  /* ✕ 走跟右上角「完成」同一个口子 */
+  sheetOnDone = function () { closeSheet(); return "keep"; };
+
+  function saveNow() {
     var v = parseFloat($("#wIn").value);
-    if (!isNaN(v) && v > 20 && v < 300) {
-      v = Math.round(v * 10) / 10;
-      D.weight[t] = v;
-      save("weight");
-      toast("已记录 " + fmt(v, 1) + " kg");
+    if (isNaN(v) || v <= 20 || v >= 300) { toast("填一个 20–300 之间的数字"); return; }
+    v = Math.round(v * 10) / 10;
+    D.weight[t] = v;
+    save("weight");
+    toast("已记录 " + fmt(v, 1) + " kg");
+    closeSheet();
+  }
+
+  $("#sheetBody").onclick = function (e) {
+    var sv = e.target.closest("[data-act=wSave]");
+    if (sv) { saveNow(); return; }
+    var ed = e.target.closest("[data-act=wEdit]");
+    if (ed) {
+      var inp0 = $("#wIn");
+      if (inp0) {
+        inp0.focus();
+        try { var n0 = (inp0.value || "").length; inp0.setSelectionRange(n0, n0); } catch (err) {}
+      }
+      return;
     }
-  }, "保存");
-  setTimeout(function () { var e = $("#wIn"); if (e) e.focus(); }, 350);
+    var b = e.target.closest("[data-act=wStep]");
+    if (!b) return;
+    var inp = $("#wIn"); if (!inp) return;
+    var base = parseFloat(inp.value);
+    if (isNaN(base)) base = cur == null ? (D.settings.bodyWeight || 70) : cur;
+    var v = Math.max(20, Math.min(300, Math.round((base + parseFloat(b.getAttribute("data-v"))) * 10) / 10));
+    inp.value = fmt(v, 1);
+    vibrate(12);
+  };
+
+  setTimeout(function () {
+    var e = $("#wIn");
+    if (!e) return;
+    e.focus();
+    /* 光标放末尾，别整段选中 —— 选中会盖一层灰底，看着像坏掉了 */
+    try { var n = (e.value || "").length; e.setSelectionRange(n, n); } catch (err) {}
+  }, 350);
 }
 
 /* 营养数值：默认「加这一顿」——你只输这次吃的量，App 自己跟原来的相加。
@@ -4730,12 +4878,38 @@ function mealNames(m) {
 /* ---------- 那一顿的弹层 ---------- */
 function mealSheet(date) {
   var dr = mealDraft(date);
+  U.foodQ = "";                    /* 每次打开记一顿，搜索框是空的 */
   openSheet("记一顿 · " + date.slice(5).replace("-", "/"), mealSheetHTML(dr), function () {
     return mealCommit(dr);
   }, "记下这一顿");
   sheetRefresh = function () { return mealSheetHTML(dr); };
 
+  $("#sheetBody").oninput = function (e) {
+    if (e.target && e.target.id === "foodSearch") {
+      U.foodQ = e.target.value;
+      var win = document.getElementById("allFoodsWindow");
+      var y = win ? win.scrollTop : 0;
+      var caret = e.target.selectionStart;
+      refreshSheet();
+      var inp = document.getElementById("foodSearch");
+      if (inp) {
+        inp.focus();
+        try { inp.setSelectionRange(caret, caret); } catch (err) {}
+      }
+      var win2 = document.getElementById("allFoodsWindow");
+      if (win2) win2.scrollTop = y;
+    }
+  };
+
   $("#sheetBody").onclick = function (e) {
+    var clr = e.target.closest("[data-fsq]");
+    if (clr) {
+      U.foodQ = "";
+      refreshSheet();
+      var inp3 = document.getElementById("foodSearch");
+      if (inp3) inp3.focus();
+      return;
+    }
     var nmBtn = e.target.closest('[data-act="nutriFromMeal"]');
     if (nmBtn) { nutriSheet(ds(), "p"); return; }
     var t = e.target.closest("[data-ms],[data-mf],[data-mqi],[data-mr],[data-mfnew],[data-mfe],[data-fme],[data-fmg],[data-mc]");
@@ -4840,35 +5014,33 @@ function mealSheetHTML(dr) {
     h += "</div></div>";
   }
 
-  /* 常吃：只放你自己添加的 */
-  var mine = foodsMine();
-  h += '<div class="sec" style="margin:16px 0 10px"><div class="sec-t">常吃<span class="sec-sub">你自己加的</span>' +
-    (mine.length && !U.foodMg ? '<span class="r" data-fmg="1">管理</span>' : "") + "</div>";
-  if (U.foodMg) {
-    h += '<div class="manage-bar">' +
-      '<span class="mb-ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20h4L19 9a2.5 2.5 0 0 0-3.5-3.5L4.5 16.5 4 20z"/><path d="M13.5 7.5l3.5 3.5"/></svg></span>' +
-      '<span>管理模式 · 点一个食物修改或删除</span>' +
-      '<button data-fmg="1">完成</button></div>';
-  }
-  if (mine.length) {
-    h += '<div class="food-grid">';
-    mine.forEach(function (f) { h += foodChipHTML(f, mealHas(dr, f.id), true); });
-    h += "</div>";
-  } else {
-    h += '<div class="food-empty"><b>还没有自己的常吃</b>点下面「新增常吃」加一样，以后进来点一下就能记。</div>';
-  }
-  h += '<div class="pad" style="margin-top:10px"><button class="btn sec sm" data-mfnew="1">+ 新增常吃</button></div>';
-  h += "</div>";
-
-  /* 全部：固定高度的小窗口，里面默认把所有分类串起来上下滑；
-     上面的分类胶囊只是筛子，不改变窗口高度。
-     管理模式也保留全部食物：点任意一个都能编辑；常吃 chip 带铅笔，
-     全部食物不带，避免满屏小铅笔。 */
+  /* 常吃 + 全部：同一个固定高度窗口。
+     搜索框在窗口上方，输入后只过滤窗口里的内容（常吃也一起过滤）；
+     「常吃」作为窗口里的第一组出现，不再单独占一块。 */
+  var q = (U.foodQ || "").trim();
+  var ql = q.toLowerCase();
   var cat = U.foodCat || "all";
   if (cat !== "all" && !foodsByCat(cat).length) cat = "all";
   U.foodCat = cat;
+
+  function hit(f) {
+    if (!ql) return true;
+    return String(f.n || "").toLowerCase().indexOf(ql) >= 0;
+  }
+  var mineAll = foodsMine();
+  var mine = mineAll.filter(hit);
+
   h += '<div class="sec" style="margin:18px 0 0"><div class="sec-t">全部食物<span class="sec-sub">' +
-    (U.foodMg ? "点任意食物编辑" : "上下滑动查看") + '</span></div>';
+    (U.foodMg ? "点任意食物编辑" : "上下滑动查看") + '</span>' +
+    (mineAll.length && !U.foodMg && !q ? '<span class="r" data-fmg="1">管理常吃</span>' : "") + "</div>";
+
+  /* 搜索框 */
+  h += '<div class="food-search">' +
+    '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l4 4"/></svg>' +
+    '<input id="foodSearch" type="text" autocomplete="off" enterkeyhint="search" placeholder="搜食物：鸡胸肉 / 米饭" value="' + esc(q) + '">' +
+    '<button class="fs-clear" data-fsq="1"' + (q ? "" : " hidden") + '>✕</button>' +
+  '</div>';
+
   h += '<div class="cat-chips">';
   h += '<button class="cat-chip' + (cat === "all" ? " on" : "") + '" data-mc="all">全部</button>';
   FOOD_CATS.forEach(function (c) {
@@ -4877,8 +5049,39 @@ function mealSheetHTML(dr) {
     h += '<button class="cat-chip' + (c[0] === cat ? " on" : "") + '" data-mc="' + c[0] + '">' + c[1] + "</button>";
   });
   h += "</div>";
+
   h += '<div class="all-foods-window" id="allFoodsWindow">';
-  if (cat === "all") {
+
+  if (U.foodMg) {
+    h += '<div class="manage-bar">' +
+      '<span class="mb-ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20h4L19 9a2.5 2.5 0 0 0-3.5-3.5L4.5 16.5 4 20z"/><path d="M13.5 7.5l3.5 3.5"/></svg></span>' +
+      '<span>管理模式 · 点一个食物修改或删除</span>' +
+      '<button data-fmg="1">完成</button></div>';
+  }
+
+  /* 常吃永远排在窗口最上面 */
+  if (mine.length) {
+    h += '<div class="food-cat-h">常吃<s>你自己加的</s></div><div class="food-grid">';
+    mine.forEach(function (f) { h += foodChipHTML(f, mealHas(dr, f.id), true); });
+    h += "</div>";
+  } else if (!q && !U.foodMg) {
+    h += '<div class="food-empty" style="margin-top:2px"><b>还没有自己的常吃</b>下面任选一样，点「新增常吃」以后就能一键记。</div>';
+  }
+  if (!q) {
+    h += '<div class="pad" style="margin:10px 0 2px"><button class="btn sec sm" data-mfnew="1">+ 新增常吃</button></div>';
+  }
+
+  /* 全部食物：搜索时跨分类列出（常吃已经单独列过，这里只列其余食物） */
+  if (ql) {
+    var hits = D.foods.filter(hit).filter(function (f) { return !foodIsMine(f); });
+    if (hits.length) {
+      h += '<div class="food-cat-h">搜索结果<s>' + hits.length + ' 样</s></div><div class="food-grid">';
+      hits.forEach(function (f) { h += foodChipHTML(f, mealHas(dr, f.id), foodIsMine(f)); });
+      h += "</div>";
+    } else {
+      h += '<div class="food-empty" style="margin-top:12px"><b>没找到「' + esc(q) + '」</b>换个说法，或用「新增常吃」自己加。</div>';
+    }
+  } else if (cat === "all") {
     FOOD_CATS.forEach(function (c) {
       var arr = foodsByCat(c[0]);
       if (!arr.length) return;
@@ -5148,18 +5351,24 @@ function delLog(date) {
   delete D.logs[date]; save("logs"); render();
 }
 
-function settingsSheet() {
+function settingsSheet(fromDiet) {
   var s = D.settings;
   var tdeeToday = tdeeForDate(ds());
   var h = "";
-  /* 目标单独一层：这里只留一行入口，点进去再改参数 */
-  h += '<div class="sec"><div class="sec-t">目标</div><div class="card">';
-  h += '<div class="row" data-act="openGoals">' +
-    '<div class="rl"><div class="rt">训练与饮食目标</div>' +
-    '<div class="rs">蛋白 ' + s.proteinTarget + " g · 训练日 " + Math.round(tdeeToday - s.deficitTrain) +
-    " kcal · 休息日 " + Math.round(tdeeToday - s.deficitRest) + " kcal · 目标 " + fmt(s.weightTarget, 1) + " kg</div></div>" +
-    '<span class="chev">›</span></div>';
-  h += "</div></div>";
+  /* 目标单独一层：这里只留一行入口，点进去再改参数。
+     只有从饮食页进来的设置才显示这一行，其他页面不显示。 */
+  if (fromDiet) {
+    h += '<div class="sec"><div class="sec-t">目标</div><div class="card">';
+    h += '<div class="row" data-act="openGoals">' +
+      '<span class="row-ic goal-ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">' +
+        '<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1.4" fill="currentColor"/>' +
+      '</svg></span>' +
+      '<div class="rl"><div class="rt">训练与饮食目标</div>' +
+      '<div class="rs">蛋白 ' + s.proteinTarget + " g · 训练日 " + Math.round(tdeeToday - s.deficitTrain) +
+      " kcal · 休息日 " + Math.round(tdeeToday - s.deficitRest) + " kcal · 目标 " + fmt(s.weightTarget, 1) + " kg</div></div>" +
+      '<span class="chev">›</span></div>';
+    h += "</div></div>";
+  }
 
   var mode = getThemeMode();
   h += '<div class="sec"><div class="sec-t">外观</div><div class="card">';
@@ -5199,7 +5408,7 @@ function settingsSheet() {
   h += '<div class="row" data-act="wipe"><div class="rl"><div class="rt" style="color:var(--red)">清空所有数据</div><div class="rs">训练记录、体重、饮食、照片全部删除</div></div></div>';
   h += "</div></div>";
 
-  h += '<div class="foot">数据全部保存在这台手机本地，不会上传到任何服务器。<br>唯一会丢的情况：从主屏幕删掉这个 App，或清除 Safari 数据。<br>所以请偶尔用「导出备份」存一份到 iCloud。</div>';
+  h += '<div class="foot">数据全部保存在这台手机本地，不会上传到任何服务器。<br>唯一会丢的情况：删掉这个 App，或清除浏览器 / App 数据。<br>所以请偶尔用「导出备份」存一份到网盘、文件或 iCloud。</div>';
   openSheet("设置", h, function () { }, "完成");
 
   $("#sheetBody").onclick = function (e) {
@@ -5447,7 +5656,7 @@ function goalSheet() {
     s.defaultRest = clamp(rest, 0, 600);
     save("settings");
     toast("目标已保存");
-    settingsSheet();          /* 存完回到设置那一层 */
+    settingsSheet(U.tab === "diet");          /* 存完回到设置那一层 */
     return "keep";
   }, "保存");
 
@@ -5526,13 +5735,20 @@ function setThemeMode(mode) {
    ============================================================ */
 function doExport() {
   toast("正在打包…");
+  try { if (window.AndroidApp && typeof AndroidApp.toast === "function") AndroidApp.toast("正在打包…"); } catch (e) {}
   Store.keys().then(function (keys) {
     var photoKeys = keys.filter(function (k) { return k.indexOf("photo:") === 0; });
     return Promise.all(photoKeys.map(function (k) {
       return Store.get(k).then(function (b) { return blobToDataURL(b).then(function (u) { return { k: k, u: u }; }); });
     })).then(function (photos) {
       var pack = { app: "fitness-app", v: 1, at: new Date().toISOString(), data: D, photos: photos };
-      var blob = new Blob([JSON.stringify(pack)], { type: "application/json" });
+      var txt = JSON.stringify(pack);
+      /* 安卓壳里直接存到「下载」文件夹，不依赖 blob 下载 */
+      if (window.AndroidApp && typeof AndroidApp.saveBackup === "function") {
+        AndroidApp.saveBackup("健身备份-" + ds() + ".json", txt);   /* 原生会提示保存结果 */
+        return;
+      }
+      var blob = new Blob([txt], { type: "application/json" });
       var a = document.createElement("a");
       a.href = URL.createObjectURL(blob);
       a.download = "健身备份-" + ds() + ".json";
@@ -5617,7 +5833,7 @@ $("#btnGear").addEventListener("click", function () {
     dayEditorSheet(did);
     return;
   }
-  settingsSheet();
+  settingsSheet(U.tab === "diet");
 });
 $("#restPlus").addEventListener("click", function () { Rest.add(30); });
 $("#restSkip").addEventListener("click", function () { Rest.stop(); });
