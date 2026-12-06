@@ -1,16 +1,16 @@
 /* Service Worker —— 让 App 离线也能用
    策略：安装时把静态文件全部缓存；页面导航网络优先（更新更不容易卡），
    带版本号的静态文件缓存优先（离线仍能开）。 */
-var CACHE = "fitness-v46";
+var CACHE = "fitness-v48";
 var ASSETS = [
   "./",
   "./index.html",
-  "./style.css?v=46",
-  "./auth.js?v=46",
-  "./auth-ui.js?v=46",
-  "./app.js?v=46",
-  "./exercise-index.js?v=46",
-  "./body-paths.js?v=46",
+  "./style.css?v=48",
+  "./auth.js?v=48",
+  "./auth-ui.js?v=48",
+  "./app.js?v=48",
+  "./exercise-index.js?v=48",
+  "./body-paths.js?v=48",
   "./manifest.webmanifest",
   "./icons/icon-180.png",
   "./icons/icon-192.png",
@@ -46,8 +46,8 @@ self.addEventListener("install", function (e) {
       })).then(function () {
         /* App 壳是必须的。只要有一个没缓存成功，就不要激活新 SW、
            也不要删旧缓存 —— 否则断网/弱网时可能只剩一个空壳。 */
-        var critical = ["./", "./index.html", "./style.css?v=46", "./app.js?v=46",
-          "./exercise-index.js?v=46", "./body-paths.js?v=46"];
+        var critical = ["./", "./index.html", "./style.css?v=48", "./app.js?v=48",
+          "./exercise-index.js?v=48", "./body-paths.js?v=48"];
         return Promise.all(critical.map(function (u) { return c.match(u); })).then(function (hits) {
           for (var i = 0; i < hits.length; i++) if (!hits[i]) throw new Error("critical cache missing");
         });

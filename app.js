@@ -6077,9 +6077,12 @@ function meHTML() {
       "身高体重", pv, "", "body") +
     meRow('<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="8.5"/><circle cx="12" cy="12" r="4.6"/><circle cx="12" cy="12" r="1.2" fill="currentColor"/></svg>',
       "训练与饮食目标", goalRs, "", "goals") +
-    (logged ? meRow('<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><rect x="6.5" y="2.8" width="11" height="18.4" rx="3"/><path d="M10.6 18.6h2.8"/></svg>',
-      "手机号", Auth.maskPhone((Auth.user() || {}).phone || ""),
-      '<span class="me-sess' + (online ? "" : " off") + '"><i></i>' + (online ? "已登录" : "离线") + "</span>", "") : "") +
+    (logged
+      ? meRow('<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><rect x="6.5" y="2.8" width="11" height="18.4" rx="3"/><path d="M10.6 18.6h2.8"/></svg>',
+        "手机号", Auth.maskPhone((Auth.user() || {}).phone || ""),
+        '<span class="me-sess' + (online ? "" : " off") + '"><i></i>' + (online ? "已登录" : "离线") + "</span>", "")
+      : meRow('<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><rect x="6.5" y="2.8" width="11" height="18.4" rx="3"/><path d="M10.6 18.6h2.8"/></svg>',
+        "手机号登录", "登录后可在新手机上找回记录", "", "login")) +
     "</div></div>";
 
   /* 偏好 */
@@ -6152,6 +6155,10 @@ document.getElementById("pgMe").addEventListener("click", function (e) {
   var act = t.getAttribute("data-me");
   if (act === "body") { meClosePage(false); switchTab("body"); return; }
   if (act === "goals") { goalSheet(); return; }
+  if (act === "login") {
+    if (window.AuthUI) AuthUI.open();
+    return;
+  }
   if (act === "prefs") { settingsSheet(false); return; }
   if (act === "editProfile") {
     if (!meLogged()) return;
@@ -6235,7 +6242,7 @@ render();
 
 loadAll().then(function () {
   render();
-  /* 恢复登录态：只恢复，不弹登录页，断网也照常进 App */
+  /* 恢复登录态；未登录时按需求先弹登录页（可关闭，关闭后照常本地使用） */
   U.authReady = false;
   if (window.Auth && Auth.enabled()) {
     Auth.boot().then(function () {
@@ -6243,6 +6250,11 @@ loadAll().then(function () {
       if (U.tab) render();
       mePaintEntry();
       if (meOpen) meRender();
+      if (!Auth.loggedIn() && window.AuthUI) {
+        setTimeout(function () {
+          if (!Auth.loggedIn() && !meOpen) AuthUI.open();
+        }, 450);
+      }
     });
   } else {
     U.authReady = true;
