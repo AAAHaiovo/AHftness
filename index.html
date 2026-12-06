@@ -33,7 +33,7 @@
 })();
 </script>
 
-<link rel="stylesheet" href="style.css?v=41">
+<link rel="stylesheet" href="style.css?v=46">
 </head>
 <body>
 
@@ -57,19 +57,10 @@
         <div class="hdr-sub" id="hdrSub"></div>
       </div>
     </div>
-    <button class="hdr-btn" id="btnGear" aria-label="设置">
-      <span class="hdr-ic hdr-gear">
-        <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8">
-          <circle cx="12" cy="12" r="3.2"/>
-          <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.6 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.6a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9v.09a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/>
-        </svg>
-      </span>
-      <span class="hdr-ic hdr-edit">
-        <svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
-          <path d="M4 20h4L19 9a2.5 2.5 0 0 0-3.5-3.5L4.5 16.5 4 20z"/>
-          <path d="M13.5 7.5l3.5 3.5"/>
-        </svg>
-      </span>
+    <button class="hdr-btn me-avatar" id="btnMe" aria-label="我的">
+      <span class="me-ava-ini" id="meAvaIni"></span>
+      <svg class="me-ava-ic" id="meAvaIc" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="8" r="3.4"/><path d="M5 20.2c.6-3.4 3.3-5.2 7-5.2s6.4 1.8 7 5.2"/></svg>
+      <i class="me-ava-dot" id="meAvaDot" hidden></i>
     </button>
   </div>
 </header>
@@ -92,6 +83,17 @@
 
 <!-- 全屏专注 / 休息 / 锁屏预览。盖住顶栏和标签栏，退出后回到训练表格。 -->
 <div id="focusRoot" class="focus-wrap" hidden></div>
+
+<!-- 我的（整页，从右侧推入；底栏收起由 body.in-me 控制） -->
+<section id="pgMe" aria-hidden="true">
+  <header class="me-top">
+    <button class="me-back" id="meBack" aria-label="返回">
+      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M15 5l-7 7 7 7"/></svg>
+    </button>
+    <b>我的</b>
+  </header>
+  <div class="me-scroll" id="meScroll"></div>
+</section>
 
 <!-- 底部标签栏 -->
 <nav id="tabs"></nav>
@@ -123,13 +125,13 @@
   /* 登录服务地址：部署「登录服务-可上传」后，把地址填在这里。
      留空 = 不启用登录，App 保持纯本地。示例：
      window.AH_AUTH_BASE = "https://auth.example.com"; */
-  window.AH_AUTH_BASE = "";
+  window.AH_AUTH_BASE = "https://1509255877-jzq89ov4uq.ap-shanghai.tencentscf.com";
 </script>
-<script src="auth.js?v=41"></script>
-<script src="auth-ui.js?v=41"></script>
-<script src="exercise-index.js?v=41"></script>
-<script src="body-paths.js?v=41"></script>
-<script src="app.js?v=41"></script>
+<script src="auth.js?v=46"></script>
+<script src="auth-ui.js?v=46"></script>
+<script src="exercise-index.js?v=46"></script>
+<script src="body-paths.js?v=46"></script>
+<script src="app.js?v=46"></script>
 <script>
 /* 如果 9 秒还没画出 App（常见于旧 Service Worker 缓存了坏文件），
    不让它一直停在「正在加载」：给一个强制更新按钮。

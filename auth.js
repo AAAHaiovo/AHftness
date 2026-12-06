@@ -11,6 +11,7 @@ var Auth = (function () {
   var K_REFRESH = "ah_auth_refresh";
   var K_DEVICE = "ah_auth_device";
   var K_USER = "ah_auth_user";
+  var K_CODE_TOKEN = "ah_auth_code_token";
 
   var S = {
     user: null,          // { id, phone }
@@ -122,12 +123,20 @@ var Auth = (function () {
     return req("POST", "/auth/sms/send", {
       phone: normPhone(phone), captchaToken: captchaToken,
       captchaCode: captchaCode, deviceId: deviceId()
+    }).then(function (d) {
+      /* 无状态服务把验证码凭证放在响应里，校验时原样带回 */
+      if (d && d.codeToken) lsSet(K_CODE_TOKEN, d.codeToken);
+      return d;
     });
   }
   function verify(phone, code) {
-    return req("POST", "/auth/sms/verify", {
+    var payload = {
       phone: normPhone(phone), code: String(code || "").trim(), deviceId: deviceId()
-    }).then(function (d) {
+    };
+    var ct = lsGet(K_CODE_TOKEN);
+    if (ct) payload.codeToken = ct;
+    return req("POST", "/auth/sms/verify", payload).then(function (d) {
+      lsSet(K_CODE_TOKEN, "");
       persist(d);
       return d;
     });

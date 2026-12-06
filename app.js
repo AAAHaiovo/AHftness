@@ -461,7 +461,6 @@ var U = {                       // 界面状态（不持久化）
   delArm: null,                 // 待确认删除的动作 id（第一次点 ✕ 只是上膛）
   urls: [],                     // 照片 objectURL 缓存
   mealDraft: null,              // 「记一顿」的草稿，来回切层不丢已选的东西
-  foodMg: false,                // 「记一顿」里是否开着「管理常吃」模式
   foodCat: "all",               // 「全部食物」里选中的分类（all = 全部）
   planDay: null,                // 计划页顶部选中的那一天（d1–d4 / rest）
   pickedDay: null,              // 「换一天」选的训练日；还没真正开始训练时不写 logs
@@ -942,12 +941,26 @@ function unlockAudio() {
    6. 轻提示
    ============================================================ */
 var toastT = null;
-function toast(msg, cls) {
+function toast(msg, cls, action) {
   var t = $("#toast");
+  clearTimeout(toastT);
+  if (action) {
+    t.innerHTML = '<span class="tx">' + esc(msg) + '</span><button class="toast-act-btn" id="toastAct">' +
+      esc(action.label) + "</button>";
+    t.className = "toast toast-act" + (cls ? " " + cls : "");
+    t.hidden = false;
+    var b = $("#toastAct");
+    if (b) b.onclick = function () {
+      t.hidden = true;
+      clearTimeout(toastT);
+      if (action.onClick) action.onClick();
+    };
+    toastT = setTimeout(function () { t.hidden = true; }, action.duration || 5200);
+    return;
+  }
   t.textContent = msg;
   t.className = "toast" + (cls ? " " + cls : "");
   t.hidden = false;
-  clearTimeout(toastT);
   toastT = setTimeout(function () { t.hidden = true; }, 2200);
 }
 
@@ -970,8 +983,11 @@ function refreshSheet() {
   sb.scrollTop = y;                             /* ……重绘完还回去，别弹回顶部 */
 }
 
-function openSheet(title, bodyHTML, onDone, doneLabel) {
+function openSheet(title, bodyHTML, onDone, doneLabel, opts) {
   var w = $("#sheetWrap");
+  /* 记一顿用的全屏变体：头尾固定、只有列表滚。
+     其他调用方不传 opts → 修饰类被摘掉 → 行为不变。 */
+  $("#sheet").classList.toggle("sheet-full", !!(opts && opts.full));
   if (sheetCloseT) { clearTimeout(sheetCloseT); sheetCloseT = null; }
   var wasOpen = !w.hidden && w.classList.contains("on");
   $("#sheetTitle").textContent = title || "";
@@ -1177,10 +1193,7 @@ function setHeader() {
   }
   $("#hdrTitle").textContent = t;
   $("#hdrSub").textContent = s;
-  var hdrEl = document.getElementById("hdr");
-  if (hdrEl) hdrEl.classList.toggle("plan-mode", U.tab === "plan");
-  var gb = document.getElementById("btnGear");
-  if (gb) gb.setAttribute("aria-label", U.tab === "plan" ? "编辑计划" : "设置");
+  mePaintEntry();
 }
 function latestWeightTxt() {
   var ks = Object.keys(D.weight).sort();
@@ -1926,7 +1939,9 @@ function viewPlan() {
     var mins = Math.max(20, Math.round(totalSets * 3.2 / 5) * 5);
     h += '<div class="sec"><div class="sec-t">' + esc(d.tab) + ' <span class="r" style="color:var(--tx2)">' + d.ex.length + " 个动作 · " + totalSets + " 组</span></div>";
     h += '<div class="plan-card">';
-    h += '<div class="plan-h"><b>' + esc(d.title) + '</b><span>' + mins + ' min</span></div>';
+    h += '<div class="plan-h"><b>' + esc(d.title) + '</b><span>' + mins + ' min</span>' +
+      '<button class="plan-edit" data-act="editPlan">' +
+      '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20h4L19 9a2.5 2.5 0 0 0-3.5-3.5L4.5 16.5 4 20z"/><path d="M13.5 7.5l3.5 3.5"/></svg>编辑</button></div>';
     var prevMg = null;
     d.ex.forEach(function (ex, i) {
       if (ex.mg !== prevMg) {
@@ -1981,6 +1996,23 @@ document.addEventListener("pointerdown", function (e) {
     if (kind === "copyAll" && eid) copyAll(eid);
     else if (kind === "calPick") openCalPicker();
     else if (kind === "ex" && eid) openCtxMenu(lpEl, eid);
+    else if (kind === "food") {
+      var fidLp = lpEl.getAttribute("data-fid");
+      if (fidLp) {
+        var keepLp = { q: U.foodQ, cat: U.foodCat, top: ($("#mealList") ? $("#mealList").scrollTop : 0) };
+        foodEditSheet(fidLp, function (f2) {
+          var d = U.mealDraft;
+          if (!d) return;
+          if (!f2) d.items = d.items.filter(function (it) { return it.fid !== fidLp; });
+          else d.items.forEach(function (it) {
+            if (it.fid === fidLp) { it.n = f2.n; it.u = f2.u; it.k = num(f2.k); it.p = num(f2.p); }
+          });
+          U.foodQ = keepLp.q; U.foodCat = keepLp.cat;
+          mealSheet(d.date, true);
+          var l = $("#mealList"); if (l) l.scrollTop = keepLp.top;
+        });
+      }
+    }
     suppressClickUntil = Date.now() + 300;
     vibrate(15);
     lpEl = null;
@@ -2165,7 +2197,7 @@ document.addEventListener("click", function (e) {
     case "editK": nutriSheet(ds(), "k"); break;
     /* 每次重新打开「记一顿」都从普通模式开始 —— 免得上次开着「管理常吃」，
        这次一进来点啥都进编辑页，莫名其妙。 */
-    case "mealSheet": U.foodMg = false; U.foodCat = "all"; mealSheet(ds()); break;
+    case "mealSheet": mealSheet(ds()); break;
     case "mealView": mealViewSheet(t.getAttribute("data-id")); break;
     case "addP": addNutri("p", +t.getAttribute("data-v")); break;
     case "addK": addNutri("k", +t.getAttribute("data-v")); break;
@@ -2184,6 +2216,10 @@ document.addEventListener("click", function (e) {
       break;
     }
     case "openDay": dayEditorSheet(t.getAttribute("data-day")); break;
+    case "editPlan":
+      if (!U.planDay || U.planDay === "rest" || !findDay(U.planDay)) { toast("先选一个训练日再编辑"); break; }
+      dayEditorSheet(U.planDay);
+      break;
     case "editWarm": warmEditorSheet(); break;
   }
 });
@@ -4875,244 +4911,318 @@ function mealNames(m) {
   return ns.length > 4 ? ns.slice(0, 4).join("、") + " 等 " + ns.length + " 样" : ns.join("、");
 }
 
-/* ---------- 那一顿的弹层 ---------- */
-function mealSheet(date) {
-  var dr = mealDraft(date);
-  U.foodQ = "";                    /* 每次打开记一顿，搜索框是空的 */
-  openSheet("记一顿 · " + date.slice(5).replace("-", "/"), mealSheetHTML(dr), function () {
-    return mealCommit(dr);
-  }, "记下这一顿");
-  sheetRefresh = function () { return mealSheetHTML(dr); };
+/* ---------- 那一顿的弹层（三段式：头尾固定，只有列表滚） ---------- */
+var MEAL_SVG = {
+  plus: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>',
+  search: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l4 4"/></svg>',
+  doc: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="4.5" y="3" width="15" height="18" rx="3"/><path d="M8.5 8h7M8.5 12h7M8.5 16h3"/></svg>',
+  empty: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l4 4M9 11h4"/></svg>',
+  x: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg>'
+};
 
-  $("#sheetBody").oninput = function (e) {
-    if (e.target && e.target.id === "foodSearch") {
-      U.foodQ = e.target.value;
-      var win = document.getElementById("allFoodsWindow");
-      var y = win ? win.scrollTop : 0;
-      var caret = e.target.selectionStart;
-      refreshSheet();
-      var inp = document.getElementById("foodSearch");
-      if (inp) {
-        inp.focus();
-        try { inp.setSelectionRange(caret, caret); } catch (err) {}
-      }
-      var win2 = document.getElementById("allFoodsWindow");
-      if (win2) win2.scrollTop = y;
-    }
-  };
-
-  $("#sheetBody").onclick = function (e) {
-    var clr = e.target.closest("[data-fsq]");
-    if (clr) {
-      U.foodQ = "";
-      refreshSheet();
-      var inp3 = document.getElementById("foodSearch");
-      if (inp3) inp3.focus();
-      return;
-    }
-    var nmBtn = e.target.closest('[data-act="nutriFromMeal"]');
-    if (nmBtn) { nutriSheet(ds(), "p"); return; }
-    var t = e.target.closest("[data-ms],[data-mf],[data-mqi],[data-mr],[data-mfnew],[data-mfe],[data-fme],[data-fmg],[data-mc]");
-    if (!t) return;
-
-    if (t.hasAttribute("data-ms")) { dr.meal = t.getAttribute("data-ms"); refreshSheet(); return; }
-
-    if (t.hasAttribute("data-mc")) { U.foodCat = t.getAttribute("data-mc"); refreshSheet(); return; }
-
-    if (t.hasAttribute("data-fmg")) { U.foodMg = !U.foodMg; refreshSheet(); return; }
-
-    if (t.hasAttribute("data-fme")) {          /* 管理模式：点常吃 → 改它 / 删它 */
-      var fid2 = t.getAttribute("data-fme");
-      foodEditSheet(fid2, function (f2) {
-        if (!f2) {                               /* 删了：托盘里这一样也拿掉，不然合计还挂着它 */
-          dr.items = dr.items.filter(function (it) { return it.fid !== fid2; });
-        } else {                                 /* 改了：托盘里那份数也跟着更新 */
-          dr.items.forEach(function (it) {
-            if (it.fid === fid2) { it.n = f2.n; it.u = f2.u; it.k = num(f2.k); it.p = num(f2.p); }
-          });
-        }
-        mealSheet(dr.date);
-      });
-      return;
-    }
-
-    if (t.hasAttribute("data-mfe")) {          /* 点菜名 → 改这份食物的数字 */
-      var it3 = dr.items[+t.getAttribute("data-mfe")];
-      if (!it3) return;
-      foodEditSheet(it3.fid, function (f2) {
-        if (!f2) {                                   /* 这个食物被删了：这一顿里也拿掉 */
-          dr.items = dr.items.filter(function (x) { return x !== it3; });
-        } else {                                     /* 数字改了：这顿也按新的算，别还按旧的 */
-          it3.n = f2.n; it3.u = f2.u; it3.k = num(f2.k); it3.p = num(f2.p);
-        }
-        mealSheet(dr.date);
-      });
-      return;
-    }
-
-    if (t.hasAttribute("data-mfnew")) {
-      /* 新加的食物直接进这一顿 —— 你是在记这顿的时候加它的，多半就是刚吃的那道 */
-      foodEditSheet(null, function (made) {
-        if (made) dr.items.push({ fid: made.id, n: made.n, u: made.u, k: num(made.k), p: num(made.p), qty: 1 });
-        mealSheet(dr.date);
-      });
-      return;
-    }
-
-    if (t.hasAttribute("data-mf")) {
-      var fid = t.getAttribute("data-mf");
-      if (mealHas(dr, fid)) dr.items = dr.items.filter(function (it) { return it.fid !== fid; });
-      else {
-        var f = foodFind(fid);
-        if (f) dr.items.push({ fid: f.id, n: f.n, u: f.u, k: num(f.k), p: num(f.p), qty: 1 });
-      }
-      refreshSheet(); return;
-    }
-
-    if (t.hasAttribute("data-mqi")) {
-      var i = +t.getAttribute("data-mqi"), it2 = dr.items[i];
-      if (!it2) return;
-      var step = t.getAttribute("data-mq") === "+" ? 0.5 : -0.5;
-      it2.qty = clamp(Math.round((it2.qty + step) * 2) / 2, 0.5, 3);
-      refreshSheet(); return;
-    }
-
-    if (t.hasAttribute("data-mr")) {
-      dr.items.splice(+t.getAttribute("data-mr"), 1);
-      refreshSheet(); return;
-    }
-  };
-
-  /* 匹配过的那顿，把它的指纹也记下来 —— 同一个模型算的，可以直接比 */
+function mealDateTxt(d) {
+  var dt = parseD(d);
+  return (dt.getMonth() + 1) + "月" + dt.getDate() + "日 · 周" + "日一二三四五六".charAt(dt.getDay());
 }
 
-function mealSheetHTML(dr) {
-  var tot = mealTotal(dr), h = "";
+function mealSubInnerHTML(dr) {
+  var n = D.nutri[dr.date] || { p: 0, k: 0 };
+  var left = Math.round(kcalTargetFor(dr.date) - num(n.k) - mealTotal(dr).k);
+  var over = left < 0;
+  return '<span class="d">' + mealDateTxt(dr.date) + "</span>" +
+    '<span class="l"><em>' + (over ? "超出" : "还能") + '</em><i class="' + (over ? "over" : "") + '">' +
+    Math.abs(left).toLocaleString("en-US") + "</i> kcal</span>";
+}
 
-  h += '<div class="seg" style="margin:0 0 12px">' + ["早", "午", "晚", "加"].map(function (s) {
-    return '<button data-ms="' + s + '" class="' + (dr.meal === s ? "on" : "") + '">' + s + "餐</button>";
+function mealHeadHTML(dr) {
+  return '<header class="meal-hd"><div class="meal-hd-row">' +
+    '<button class="meal-hd-btn" data-meal-close="1">取消</button>' +
+    '<div class="meal-title"><b>记一顿</b><div class="meal-sub" id="mealSub">' + mealSubInnerHTML(dr) + "</div></div>" +
+    '<button class="meal-hd-btn r" data-meal-manual="1">手动</button>' +
+    "</div></header>";
+}
+
+function mealSegHTML(dr) {
+  return '<div class="meal-seg" id="mealSeg">' + ["早", "午", "晚", "加"].map(function (s) {
+    return '<button data-meal-ms="' + s + '" class="' + (dr.meal === s ? "on" : "") + '">' + s + "餐</button>";
   }).join("") + "</div>";
+}
 
-  /* 手动填数值：整行、带图标，放在最显眼的位置 */
-  h += '<button class="entry-link" data-act="nutriFromMeal">' +
-    '<span class="entry-ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">' +
-      '<rect x="4.5" y="3" width="15" height="18" rx="3"/><path d="M8.5 8h7M8.5 12h7M8.5 16h3"/></svg></span>' +
-    '<span class="entry-tx"><b>输入今天的数值</b><s>手动填蛋白和热量</s></span>' +
-    '<span class="chev">›</span></button>';
+function mealSearchHTML() {
+  var q = U.foodQ || "";
+  return '<div class="meal-search">' + MEAL_SVG.search +
+    '<input id="mealSearch" type="text" autocomplete="off" enterkeyhint="search" placeholder="搜食物：鸡胸肉 / 米饭" value="' + esc(q) + '">' +
+    '<button class="meal-clr" id="mealClr" data-meal-clr="1"' + (q ? "" : " hidden") + '><span>✕</span></button></div>';
+}
 
-  if (dr.items.length) {
-    h += '<div class="sec" style="margin:16px 0 10px"><div class="sec-t">这一顿（' + dr.items.length + "）</div><div class=\"card\">";
-    dr.items.forEach(function (it, i) {
-      h += '<div class="row tray-row">' +
-        '<div class="rl" data-mfe="' + i + '"><div class="rt" style="font-size:16px">' + esc(it.n) + " ›</div>" +
-        '<div class="rs">' + Math.round(num(it.k) * it.qty) + " kcal · " + Math.round(num(it.p) * it.qty) + " g 蛋白</div></div>" +
-        '<button class="qb mini gray" data-mqi="' + i + '" data-mq="-">−</button>' +
-        '<span class="qty-v">' + fmtQty(it.qty) + "</span>" +
-        '<button class="qb mini gray" data-mqi="' + i + '" data-mq="+">＋</button>' +
-        '<button class="qb mini gray" data-mr="' + i + '">✕</button></div>';
-    });
-    h += "</div></div>";
-  }
+function mealCatsHTML() {
+  var cat = U.foodCat || "all";
+  var h = '<button class="meal-cat' + (cat === "all" ? " on" : "") + '" data-meal-cat="all">全部</button>';
+  FOOD_CATS.forEach(function (c) {
+    if (!foodsByCat(c[0]).length) return;
+    h += '<button class="meal-cat' + (c[0] === cat ? " on" : "") + '" data-meal-cat="' + c[0] + '">' + c[1] + "</button>";
+  });
+  return h;
+}
 
-  /* 常吃 + 全部：同一个固定高度窗口。
-     搜索框在窗口上方，输入后只过滤窗口里的内容（常吃也一起过滤）；
-     「常吃」作为窗口里的第一组出现，不再单独占一块。 */
+function mealRowHTML(f, dr) {
+  var q = 0;
+  dr.items.forEach(function (it) { if (it.fid === f.id) q = it.qty; });
+  var numUnit = /^[0-9]/.test(String(f.u));
+  var unit = esc(f.u);
+  var sub = q
+    ? fmtQty(q) + (numUnit ? " × " + unit : " " + unit) + " · " + Math.round(num(f.k) * q) + " kcal · " + Math.round(num(f.p) * q) + " g 蛋白"
+    : (numUnit ? unit : "1 " + unit) + " · " + Math.round(num(f.k)) + " kcal · " + Math.round(num(f.p)) + " g 蛋白";
+  var right = q
+    ? '<div class="meal-qty"><button data-meal-dec="' + f.id + '" aria-label="减半份">−</button><b>' + fmtQty(q) + "</b>" +
+      '<button data-meal-inc="' + f.id + '" aria-label="加半份"' + (q >= 3 ? " disabled" : "") + ">＋</button></div>"
+    : '<button class="meal-add" data-meal-add="' + f.id + '" aria-label="加入' + esc(f.n) + '">' + MEAL_SVG.plus + "</button>";
+  return '<div class="meal-row" data-meal-row="' + f.id + '"><div class="meal-row-l">' +
+    '<div class="meal-fn">' + esc(f.n) + '</div><div class="meal-fs">' + sub + "</div></div>" + right + "</div>";
+}
+
+function mealListHTML(dr) {
   var q = (U.foodQ || "").trim();
   var ql = q.toLowerCase();
   var cat = U.foodCat || "all";
-  if (cat !== "all" && !foodsByCat(cat).length) cat = "all";
-  U.foodCat = cat;
+  if (cat !== "all" && !foodsByCat(cat).length) { cat = "all"; U.foodCat = cat; }
+  var h = "";
 
-  function hit(f) {
-    if (!ql) return true;
-    return String(f.n || "").toLowerCase().indexOf(ql) >= 0;
-  }
-  var mineAll = foodsMine();
-  var mine = mineAll.filter(hit);
-
-  h += '<div class="sec" style="margin:18px 0 0"><div class="sec-t">全部食物<span class="sec-sub">' +
-    (U.foodMg ? "点任意食物编辑" : "上下滑动查看") + '</span>' +
-    (mineAll.length && !U.foodMg && !q ? '<span class="r" data-fmg="1">管理常吃</span>' : "") + "</div>";
-
-  /* 搜索框 */
-  h += '<div class="food-search">' +
-    '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l4 4"/></svg>' +
-    '<input id="foodSearch" type="text" autocomplete="off" enterkeyhint="search" placeholder="搜食物：鸡胸肉 / 米饭" value="' + esc(q) + '">' +
-    '<button class="fs-clear" data-fsq="1"' + (q ? "" : " hidden") + '>✕</button>' +
-  '</div>';
-
-  h += '<div class="cat-chips">';
-  h += '<button class="cat-chip' + (cat === "all" ? " on" : "") + '" data-mc="all">全部</button>';
-  FOOD_CATS.forEach(function (c) {
-    var n = foodsByCat(c[0]).length;
-    if (!n) return;
-    h += '<button class="cat-chip' + (c[0] === cat ? " on" : "") + '" data-mc="' + c[0] + '">' + c[1] + "</button>";
-  });
-  h += "</div>";
-
-  h += '<div class="all-foods-window" id="allFoodsWindow">';
-
-  if (U.foodMg) {
-    h += '<div class="manage-bar">' +
-      '<span class="mb-ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20h4L19 9a2.5 2.5 0 0 0-3.5-3.5L4.5 16.5 4 20z"/><path d="M13.5 7.5l3.5 3.5"/></svg></span>' +
-      '<span>管理模式 · 点一个食物修改或删除</span>' +
-      '<button data-fmg="1">完成</button></div>';
-  }
-
-  /* 常吃永远排在窗口最上面 */
-  if (mine.length) {
-    h += '<div class="food-cat-h">常吃<s>你自己加的</s></div><div class="food-grid">';
-    mine.forEach(function (f) { h += foodChipHTML(f, mealHas(dr, f.id), true); });
-    h += "</div>";
-  } else if (!q && !U.foodMg) {
-    h += '<div class="food-empty" style="margin-top:2px"><b>还没有自己的常吃</b>下面任选一样，点「新增常吃」以后就能一键记。</div>';
-  }
   if (!q) {
-    h += '<div class="pad" style="margin:10px 0 2px"><button class="btn sec sm" data-mfnew="1">+ 新增常吃</button></div>';
+    var mine = foodsMine().slice(0, 6);
+    if (mine.length) {
+      h += '<div class="meal-recent"><span>常吃</span>' + mine.map(function (f) {
+        return '<button class="meal-rc" data-longpress="food" data-fid="' + f.id + '" data-meal-add="' + f.id + '">' + esc(f.n) + "</button>";
+      }).join('<i class="meal-rc-d">·</i>') + "</div>";
+    }
   }
 
-  /* 全部食物：搜索时跨分类列出（常吃已经单独列过，这里只列其余食物） */
   if (ql) {
-    var hits = D.foods.filter(hit).filter(function (f) { return !foodIsMine(f); });
+    var hits = D.foods.filter(function (f) {
+      return String(f.n || "").toLowerCase().indexOf(ql) >= 0;
+    });
     if (hits.length) {
-      h += '<div class="food-cat-h">搜索结果<s>' + hits.length + ' 样</s></div><div class="food-grid">';
-      hits.forEach(function (f) { h += foodChipHTML(f, mealHas(dr, f.id), foodIsMine(f)); });
-      h += "</div>";
+      h += '<div class="meal-cat-h">搜索结果<s>' + hits.length + ' 样</s></div><div class="meal-group">' +
+        hits.map(function (f) { return mealRowHTML(f, dr); }).join("") + "</div>";
     } else {
-      h += '<div class="food-empty" style="margin-top:12px"><b>没找到「' + esc(q) + '」</b>换个说法，或用「新增常吃」自己加。</div>';
+      h += '<div class="meal-empty"><div class="ic">' + MEAL_SVG.empty + "</div>" +
+        '<div class="t">没找到「' + esc(q) + '」</div>' +
+        '<div class="s">自己加一份，填一次热量，<br>以后就在「常吃」里。</div>' +
+        '<button class="b" data-meal-new="' + esc(q) + '">＋ 新增「' + esc(q) + '」</button></div>';
     }
   } else if (cat === "all") {
     FOOD_CATS.forEach(function (c) {
       var arr = foodsByCat(c[0]);
       if (!arr.length) return;
-      h += '<div class="food-cat-h">' + c[1] + '</div><div class="food-grid">';
-      arr.forEach(function (f) { h += foodChipHTML(f, mealHas(dr, f.id)); });
-      h += "</div>";
+      h += '<div class="meal-cat-h">' + c[1] + "<s>" + arr.length + ' 样</s></div><div class="meal-group">' +
+        arr.map(function (f) { return mealRowHTML(f, dr); }).join("") + "</div>";
     });
   } else {
-    h += '<div class="food-grid">';
-    foodsByCat(cat).forEach(function (f) { h += foodChipHTML(f, mealHas(dr, f.id)); });
-    h += "</div>";
+    h += '<div class="meal-group">' + foodsByCat(cat).map(function (f) { return mealRowHTML(f, dr); }).join("") + "</div>";
   }
-  h += "</div></div>";
 
-  h += '<div class="meal-total">本顿合计 <b>' + tot.k + "</b> kcal · <b>" + tot.p + "</b> g 蛋白</div>";
-
+  h += '<div class="meal-tail">' +
+    '<button class="meal-tail-b" data-meal-new="">' + MEAL_SVG.plus + '新增自定义食物<span class="chev">›</span></button>' +
+    '<button class="meal-tail-b" data-meal-manual="1">' + MEAL_SVG.doc + '直接填今天的蛋白和热量<span class="chev">›</span></button></div>';
   return h;
 }
 
-/* 「管理常吃」模式下，chip 不再往这一顿里加东西，改成点进编辑页（那里有删除）。
-   两种模式下用的是不同的属性名，所以不会串。 */
-function foodChipHTML(f, on, mark) {
-  var mg = U.foodMg;
-  var marked = mg && mark;
-  var edit = marked
-    ? '<i class="food-edit" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20h4L19 9a2.5 2.5 0 0 0-3.5-3.5L4.5 16.5 4 20z"/><path d="M13.5 7.5l3.5 3.5"/></svg></i>'
-    : "";
-  return '<button class="food' + (on ? " on" : "") + (marked ? " mg" : "") + '"' +
-    (mg ? ' data-fme="' + f.id + '"' : ' data-mf="' + f.id + '"') + ">" +
-    edit + '<span class="food-n">' + esc(f.n) + "</span>" +
-    "<s>" + Math.round(num(f.k)) + "</s></button>";
+function mealDockInnerHTML(dr) {
+  var n = dr.items.length, tot = mealTotal(dr);
+  var sum = n
+    ? '<div class="l1">' + n + " 样 <em>" + tot.k + ' kcal</em></div><div class="l2">蛋白 ' + tot.p + " g · 查看明细 " +
+      '<svg viewBox="0 0 24 24" width="11" height="11" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M6 15l6-6 6 6"/></svg></div>'
+    : '<div class="l1" style="color:var(--tx2);font-weight:600;font-size:13.5px">还没选食物</div><div class="l2">点右边的 ＋ 加入这一顿</div>';
+  return '<button class="meal-sum" id="mealSum" data-meal-cart="open"' + (n ? "" : " disabled") + ">" + sum + "</button>" +
+    '<button class="meal-commit" id="mealCommitBtn" data-meal-commit="1"' + (n ? "" : " disabled") + ">记下" + dr.meal + "餐</button>";
+}
+
+function mealCartRowsHTML(dr) {
+  if (!dr.items.length) return '<div class="meal-empty" style="padding:30px 10px 40px"><div class="s">这一顿还是空的</div></div>';
+  return dr.items.map(function (it) {
+    return '<div class="meal-cart-row"><div class="meal-row-l">' +
+      '<div class="meal-fn">' + esc(it.n) + '</div><div class="meal-fs">' + fmtQty(it.qty) + " " + esc(it.u) + " · " +
+      Math.round(num(it.k) * it.qty) + " kcal · " + Math.round(num(it.p) * it.qty) + ' g 蛋白</div></div>' +
+      '<div class="meal-qty"><button data-meal-dec="' + it.fid + '" aria-label="减半份">−</button><b>' + fmtQty(it.qty) + "</b>" +
+      '<button data-meal-inc="' + it.fid + '" aria-label="加半份"' + (it.qty >= 3 ? " disabled" : "") + ">＋</button></div>" +
+      '<button class="meal-rm" data-meal-rm="' + it.fid + '" aria-label="移除">' + MEAL_SVG.x + "</button></div>";
+  }).join("");
+}
+
+function mealCartInnerHTML(dr) {
+  var tot = mealTotal(dr);
+  return '<div class="scrim" data-meal-cart="close"></div><div class="meal-cart">' +
+    '<div class="meal-cart-grip"></div>' +
+    '<div class="meal-cart-hd"><b>这一顿<s id="mcN">' + dr.items.length + ' 样</s></b><button data-meal-clear="1">清空</button></div>' +
+    '<div class="meal-cart-body" id="mcBody">' + mealCartRowsHTML(dr) + "</div>" +
+    '<div class="meal-cart-ft"><div class="l"><b id="mcK">' + tot.k + ' kcal</b><span id="mcP">蛋白 ' + tot.p + " g</span></div>" +
+    '<button class="done" data-meal-cart="done">完成</button></div></div>';
+}
+
+function mealSheetHTML(dr) {
+  return mealHeadHTML(dr) + mealSegHTML(dr) + mealSearchHTML() +
+    '<div class="meal-cats" id="mealCats">' + mealCatsHTML() + "</div>" +
+    '<div class="meal-list" id="mealList">' + mealListHTML(dr) + "</div>" +
+    '<div class="meal-dock" id="mealDock">' + mealDockInnerHTML(dr) + "</div>" +
+    '<div class="meal-panel" id="mealCart">' + mealCartInnerHTML(dr) + "</div>";
+}
+
+function mealPaintCart(dr) {
+  var body = $("#mcBody");
+  if (!body) return;
+  body.innerHTML = mealCartRowsHTML(dr);
+  var n = $("#mcN"), k = $("#mcK"), p = $("#mcP"), tot = mealTotal(dr);
+  if (n) n.textContent = dr.items.length + " 样";
+  if (k) k.textContent = tot.k + " kcal";
+  if (p) p.textContent = "蛋白 " + tot.p + " g";
+}
+
+/* ---------- 那一顿的弹层 ---------- */
+function mealSheet(date, keepUi) {
+  var dr = mealDraft(date);
+  if (!keepUi) { U.foodQ = ""; U.foodCat = "all"; }   /* 每次打开，搜索框是空的 */
+
+  openSheet("", mealSheetHTML(dr), null, null, { full: true });
+
+  function repaint(keepTop) {
+    var list = $("#mealList"), y = keepTop && list ? list.scrollTop : 0;
+    if (list) { list.innerHTML = mealListHTML(dr); list.scrollTop = keepTop ? y : 0; }
+    var dock = $("#mealDock");
+    if (dock) dock.innerHTML = mealDockInnerHTML(dr);
+    var sub = $("#mealSub");
+    if (sub) sub.innerHTML = mealSubInnerHTML(dr);
+    mealPaintCart(dr);
+  }
+
+  function addItem(fid) {
+    var it = null;
+    dr.items.forEach(function (x) { if (x.fid === fid) it = x; });
+    if (it) {
+      if (it.qty >= 3) return;
+      it.qty = Math.min(3, Math.round((it.qty + 0.5) * 2) / 2);
+    } else {
+      var f = foodFind(fid);
+      if (!f) return;
+      dr.items.push({ fid: f.id, n: f.n, u: f.u, k: num(f.k), p: num(f.p), qty: 1 });
+    }
+    repaint(true);
+    var row = $('[data-meal-row="' + fid + '"]', $("#mealList"));
+    if (row) { row.classList.add("pop"); setTimeout(function () { row.classList.remove("pop"); }, 320); }
+  }
+
+  function decItem(fid) {
+    var idx = -1;
+    dr.items.forEach(function (x, i) { if (x.fid === fid) idx = i; });
+    if (idx < 0) return;
+    var it = dr.items[idx];
+    it.qty = Math.round((it.qty - 0.5) * 2) / 2;
+    if (it.qty < 0.5) {
+      dr.items.splice(idx, 1);
+      toast("已移除 " + it.n);
+    }
+    repaint(true);
+    if (!dr.items.length) {
+      var cart = $("#mealCart");
+      if (cart) cart.classList.remove("on");
+    }
+  }
+
+  /* 新增自定义食物：开完表单回来，列表、搜索词、滚动位置都还在 */
+  function openNewFood(name) {
+    var keep = { q: U.foodQ, cat: U.foodCat, top: ($("#mealList") ? $("#mealList").scrollTop : 0) };
+    foodEditSheet(null, function (made) {
+      if (made) dr.items.push({ fid: made.id, n: made.n, u: made.u, k: num(made.k), p: num(made.p), qty: 1 });
+      U.foodQ = keep.q; U.foodCat = keep.cat;
+      mealSheet(dr.date, true);
+      var l = $("#mealList"); if (l) l.scrollTop = keep.top;
+    });
+    if (name) setTimeout(function () { var el = $("#fdN"); if (el) el.value = name; }, 360);
+  }
+
+  /* 打字时只重绘列表：输入框本身不被替换，光标不会跳 */
+  $("#sheetBody").oninput = function (e) {
+    if (!e.target || e.target.id !== "mealSearch") return;
+    U.foodQ = e.target.value;
+    var clr = $("#mealClr"); if (clr) clr.hidden = !U.foodQ;
+    var cats = $("#mealCats"); if (cats) cats.style.display = U.foodQ ? "none" : "";
+    var list = $("#mealList");
+    if (list) { list.innerHTML = mealListHTML(dr); list.scrollTop = 0; }
+  };
+
+  $("#sheetBody").onclick = function (e) {
+    if (Date.now() < suppressClickUntil) return;   /* 长按刚触发过，别再顺手加入 */
+    var t = e.target.closest("[data-meal-close],[data-meal-manual],[data-meal-clr],[data-meal-cat],[data-meal-ms]," +
+      "[data-meal-add],[data-meal-inc],[data-meal-dec],[data-meal-new],[data-meal-cart],[data-meal-clear],[data-meal-rm],[data-meal-commit]");
+    if (!t) return;
+
+    if (t.hasAttribute("data-meal-close")) { closeSheet(); return; }
+    if (t.hasAttribute("data-meal-manual")) { nutriSheet(ds(), "p"); return; }
+    if (t.hasAttribute("data-meal-clr")) {
+      U.foodQ = ""; $("#mealSearch").value = ""; $("#mealClr").hidden = true;
+      var cats = $("#mealCats"); if (cats) cats.style.display = "";
+      repaint(false); $("#mealSearch").focus(); return;
+    }
+    if (t.hasAttribute("data-meal-cat")) {
+      U.foodCat = t.getAttribute("data-meal-cat");
+      $("#mealCats").innerHTML = mealCatsHTML();
+      repaint(false); return;
+    }
+    if (t.hasAttribute("data-meal-ms")) {
+      dr.meal = t.getAttribute("data-meal-ms");
+      Array.prototype.forEach.call(document.querySelectorAll("#mealSeg button"), function (b) {
+        b.classList.toggle("on", b.getAttribute("data-meal-ms") === dr.meal);
+      });
+      repaint(true); return;
+    }
+    if (t.hasAttribute("data-meal-add")) { addItem(t.getAttribute("data-meal-add")); return; }
+    if (t.hasAttribute("data-meal-inc")) { addItem(t.getAttribute("data-meal-inc")); return; }
+    if (t.hasAttribute("data-meal-dec")) { decItem(t.getAttribute("data-meal-dec")); return; }
+    if (t.hasAttribute("data-meal-new")) { openNewFood(t.getAttribute("data-meal-new")); return; }
+    if (t.hasAttribute("data-meal-cart")) {
+      var act = t.getAttribute("data-meal-cart");
+      var panel = $("#mealCart");
+      if (act === "open" && dr.items.length) { mealPaintCart(dr); panel.classList.add("on"); }
+      else if (act === "close" || act === "done") panel.classList.remove("on");
+      return;
+    }
+    if (t.hasAttribute("data-meal-clear")) {
+      dr.items = [];
+      $("#mealCart").classList.remove("on");
+      repaint(false); toast("这一顿清空了"); return;
+    }
+    if (t.hasAttribute("data-meal-rm")) {
+      var rid = t.getAttribute("data-meal-rm");
+      dr.items = dr.items.filter(function (x) { return x.fid !== rid; });
+      repaint(true);
+      if (!dr.items.length) { $("#mealCart").classList.remove("on"); toast("这一顿清空了"); }
+      return;
+    }
+    if (t.hasAttribute("data-meal-commit")) {
+      if (!dr.items.length) return;
+      var n0 = D.meals.length;
+      var r = mealCommit(dr);
+      if (r === "keep") return;
+      var rec = D.meals.length > n0 ? D.meals[D.meals.length - 1] : null;
+      closeSheet();
+      if (rec) {
+        toast("已记下" + rec.meal + "餐 · " + rec.k + " kcal", "", {
+          label: "撤销",
+          duration: 5200,
+          onClick: function () {
+            D.meals = D.meals.filter(function (m) { return m.id !== rec.id; });
+            var o = D.nutri[rec.date];
+            if (o) {
+              o.k = Math.max(0, num(o.k) - num(rec.k));
+              o.p = Math.max(0, num(o.p) - num(rec.p));
+            }
+            save("meals"); save("nutri"); render();
+            toast("已撤销");
+          }
+        });
+      }
+      return;
+    }
+  };
 }
 
 /* ---------- 提交 ---------- */
@@ -5421,6 +5531,7 @@ function settingsSheet(fromDiet) {
     else if (a === "authLogout") {
       Auth.logout().then(function () {
         toast("已退出登录");
+        mePaintEntry();
         settingsSheet(fromDiet);
       });
     }
@@ -5832,18 +5943,241 @@ if (window.matchMedia) {
   else if (mqDark.addListener) mqDark.addListener(onSysTheme);
 }
 
-$("#btnGear").addEventListener("click", function () {
-  if (U.tab === "plan") {
-    var did = U.planDay;
-    if (!did || did === "rest" || !findDay(did)) {
-      toast("先选一个训练日再编辑");
-      return;
-    }
-    dayEditorSheet(did);
+/* ============================================================
+   11c. 我的（整页，头像入口）
+   ------------------------------------------------------------
+   不新增 tab；进入用 body.in-me 收底栏，内容只读 ah_profile / D.logs。
+   ============================================================ */
+var meOpen = false;
+
+function meReadProfile() {
+  try { return JSON.parse(localStorage.getItem("ah_profile") || "null"); } catch (e) { return null; }
+}
+function meProfileFull(p) {
+  return !!(p && p.name && p.sex && p.height && p.weight && p.birth);
+}
+function meAgeOf(birth) {
+  if (!birth) return null;
+  var a = String(birth).split("-");
+  if (a.length !== 3) return null;
+  var y = +a[0], m = +a[1], d = +a[2];
+  if (!y || !m || !d) return null;
+  var t = new Date(), age = t.getFullYear() - y;
+  if (t.getMonth() + 1 < m || (t.getMonth() + 1 === m && t.getDate() < d)) age--;
+  return age;
+}
+function meLogged() {
+  return !!(window.Auth && Auth.enabled && Auth.enabled() && Auth.loggedIn && Auth.loggedIn());
+}
+function meOnline() { return navigator.onLine !== false; }
+
+function meStats() {
+  var vol = 0, days = {};
+  Object.keys(D.logs || {}).forEach(function (date) {
+    var lg = D.logs[date];
+    if (!lg || !lg.ex) return;
+    var done = false;
+    Object.keys(lg.ex).forEach(function (eid) {
+      (lg.ex[eid] || []).forEach(function (s) {
+        if (!s || !s.d) return;
+        done = true;
+        var w = num(s.w), r = num(s.r);
+        if (w > 0 && r > 0) vol += w * r;
+      });
+    });
+    if (done) days[date] = true;
+  });
+  var today = ds(), week = 0;
+  for (var i = 0; i < 7; i++) if (days[addD(today, -i)]) week++;
+  var streak = 0, d0 = days[today] ? today : addD(today, -1);
+  while (days[d0]) { streak++; d0 = addD(d0, -1); }
+  return { week: week, streak: streak, volume: vol / 1000 };
+}
+
+/* 顶栏头像：名字首字 / 人形；登录态右下荧光点，离线变灰 */
+function mePaintEntry() {
+  var btn = document.getElementById("btnMe");
+  if (!btn) return;
+  var p = meReadProfile();
+  var logged = meLogged();
+  /* 未登录一律用人形图标：本机有档案也不把名字首字放到顶栏 */
+  var name = logged && p && p.name ? String(p.name).trim() : "";
+  var ini = document.getElementById("meAvaIni");
+  var ic = document.getElementById("meAvaIc");
+  var dot = document.getElementById("meAvaDot");
+  if (name) {
+    ini.textContent = name.charAt(0).toUpperCase();
+    ini.hidden = false;
+    /* SVG 元素没有 hidden IDL 属性，用 style 控制 */
+    ic.style.display = "none";
+  } else {
+    ini.hidden = true;
+    ic.style.display = "";
+  }
+  if (dot) {
+    dot.hidden = !logged;
+    dot.className = "me-ava-dot" + (logged && !meOnline() ? " off" : "");
+  }
+}
+
+function meRow(ic, title, sub, right, act, extra) {
+  return '<button class="me-row" ' + (act ? 'data-me="' + act + '"' : "") + '>' +
+    '<span class="me-row-ic">' + ic + "</span>" +
+    '<span class="me-rl"><span class="me-rt">' + esc(title) + "</span>" +
+    (sub ? '<span class="me-rs">' + sub + "</span>" : "") + "</span>" +
+    (right || "") + (act ? '<span class="me-chev">›</span>' : "") + "</button>";
+}
+
+function meHTML() {
+  var p = meReadProfile();
+  var logged = meLogged();
+  var online = meOnline();
+  var full = meProfileFull(p);
+  var loading = !U.authReady;
+  var st = meStats();
+
+  var name = full ? p.name : (logged ? "我的账号" : "本地模式");
+  var initial = full ? String(p.name).trim().charAt(0).toUpperCase() : "";
+  var meta = "";
+  if (!U.authReady) meta = "正在载入…";
+  else if (full) {
+    var age = meAgeOf(p.birth);
+    meta = (p.sex === "female" ? "女" : "男") +
+      (age != null ? " · " + age + " 岁" : "") +
+      " · " + p.height + " cm · " + Number(p.weight).toFixed(1) + " kg";
+  } else if (logged) {
+    meta = '<button class="me-fix" data-me="editProfile">补全档案 ›</button>';
+  } else {
+    meta = "训练记录保存在本机";
+  }
+
+  var wk = loading ? "—" : st.week;
+  var sk = loading ? "—" : st.streak;
+  var vt = loading ? "—" : st.volume.toFixed(1);
+
+  var h = '<div class="me-hero">' +
+    '<svg class="me-hero-mark" viewBox="0 0 628 659" aria-hidden="true"><use href="#ahMark"></use></svg>' +
+    '<div class="me-hero-top">' +
+      '<div class="me-hero-av"><span>' + (initial || '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="12" cy="8" r="3.4"/><path d="M5 20.2c.6-3.4 3.3-5.2 7-5.2s6.4 1.8 7 5.2"/></svg>') + "</span></div>" +
+      '<div class="me-hero-info"><div class="me-hero-name">' + esc(name) + "</div>" +
+        '<div class="me-hero-meta">' + meta + "</div></div>" +
+      (logged ? '<button class="me-hero-edit" data-me="editProfile">编辑</button>' : "") +
+    "</div>" +
+    '<div class="me-hero-stats">' +
+      '<div class="st"><b>' + wk + '<em>次</em></b><span>本周训练</span></div>' +
+      '<div class="st hi"><b>' + sk + '<em>天</em></b><span>连续</span></div>' +
+      '<div class="st"><b>' + vt + '<em>t</em></b><span>累计容量</span></div>' +
+    "</div></div>";
+
+  /* 我的档案 */
+  var pv = full ? (p.height + " cm · " + Number(p.weight).toFixed(1) + " kg") : "未填写";
+  var goalRs = "蛋白 " + (D.settings.proteinTarget || "—") + " g · 目标 " + fmt(D.settings.weightTarget, 1) + " kg";
+  h += '<div class="me-sec"><div class="me-sec-t">我的档案</div><div class="me-card">' +
+    meRow('<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4.2v15.6M8.6 7.6L12 4.2l3.4 3.4M8.6 16.4L12 19.8l3.4-3.4"/></svg>',
+      "身高体重", pv, "", "body") +
+    meRow('<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="8.5"/><circle cx="12" cy="12" r="4.6"/><circle cx="12" cy="12" r="1.2" fill="currentColor"/></svg>',
+      "训练与饮食目标", goalRs, "", "goals") +
+    (logged ? meRow('<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><rect x="6.5" y="2.8" width="11" height="18.4" rx="3"/><path d="M10.6 18.6h2.8"/></svg>',
+      "手机号", Auth.maskPhone((Auth.user() || {}).phone || ""),
+      '<span class="me-sess' + (online ? "" : " off") + '"><i></i>' + (online ? "已登录" : "离线") + "</span>", "") : "") +
+    "</div></div>";
+
+  /* 偏好 */
+  var themeTxt = { light: "浅色", dark: "深色", auto: "跟随系统" }[getThemeMode()] || "跟随系统";
+  var fbTxt = (D.settings.haptic !== false ? "震动开" : "震动关") + " · " +
+    (D.settings.voice !== false ? "语音开" : "语音关");
+  h += '<div class="me-sec"><div class="me-sec-t">偏好</div><div class="me-card">' +
+    meRow('<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="12" cy="12" r="8.5"/><path d="M12 3.5v8.5h8.5"/></svg>', "外观", themeTxt, "", "prefs") +
+    meRow('<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6.5 16.5v-4.8a5.5 5.5 0 0 1 11 0v4.8l1.6 2.2H4.9z"/><path d="M10.2 21a2 2 0 0 0 3.6 0"/></svg>', "提醒与反馈", fbTxt, "", "prefs") +
+    meRow('<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M4 7h16M4 12h16M4 17h9"/></svg>', "列表显示", D.settings.showRir ? "显示 RIR 列" : "不显示 RIR 列", "", "prefs") +
+    "</div></div>";
+
+  /* 数据（离线时备份置灰） */
+  var offCls = online ? "" : " me-row-off";
+  h += '<div class="me-sec"><div class="me-sec-t">数据</div><div class="me-card">' +
+    '<button class="me-row' + offCls + '" data-me="export"><span class="me-row-ic">' +
+      '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 16V4M8 8l4-4 4 4"/><path d="M4.5 15v3.5A1.5 1.5 0 0 0 6 20h12a1.5 1.5 0 0 0 1.5-1.5V15"/></svg></span>' +
+      '<span class="me-rl"><span class="me-rt">导出备份</span><span class="me-rs">' + (online ? "保存到文件" : "离线，暂不可用") + "</span></span>" +
+      '<span class="me-chev">›</span></button>' +
+    '<button class="me-row' + offCls + '" data-me="import"><span class="me-row-ic">' +
+      '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v12M8 12l4 4 4-4"/><path d="M4.5 15v3.5A1.5 1.5 0 0 0 6 20h12a1.5 1.5 0 0 0 1.5-1.5V15"/></svg></span>' +
+      '<span class="me-rl"><span class="me-rt">导入备份</span></span><span class="me-chev">›</span></button>' +
+    "</div></div>";
+
+  /* 关于 */
+  h += '<div class="me-sec"><div class="me-sec-t">关于</div><div class="me-card">' +
+    meRow('<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="12" cy="12" r="8.5"/><path d="M12 11v6M12 7.6v.2"/></svg>', "版本 1.4.0", "已是最新", "", "") +
+    meRow('<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M20 14.5a3 3 0 0 1-3 3H9l-4 3v-12a3 3 0 0 1 3-3h9a3 3 0 0 1 3 3z"/></svg>', "意见反馈", "", "", "feedback") +
+    meRow('<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3.5l7 3v5c0 4.2-3 7.7-7 9-4-1.3-7-4.8-7-9v-5z"/></svg>', "隐私与条款", "", "", "privacy") +
+    "</div></div>";
+
+  if (logged) h += '<div class="me-quit"><button data-me="logout">退出登录</button></div>';
+  h += '<div class="me-ver">AH FITNESS · 1.4.0 (B46)</div>';
+  return h;
+}
+
+function meRender() {
+  var el = document.getElementById("meScroll");
+  if (el) el.innerHTML = meHTML();
+  mePaintEntry();
+}
+
+function meOpenPage() {
+  if (meOpen) return;
+  meOpen = true;
+  var sec = document.getElementById("pgMe");
+  var sc = document.getElementById("meScroll");
+  meRender();
+  document.body.classList.add("in-me");
+  if (sec) sec.setAttribute("aria-hidden", "false");
+  if (sc) sc.scrollTop = 0;
+  try { history.pushState({ me: 1 }, "", location.href); } catch (e) {}
+}
+function meClosePage(fromPop) {
+  if (!meOpen) return;
+  meOpen = false;
+  var sec = document.getElementById("pgMe");
+  document.body.classList.remove("in-me");
+  if (sec) sec.setAttribute("aria-hidden", "true");
+  if (!fromPop && history.state && history.state.me) {
+    try { history.back(); } catch (e) {}
+  }
+}
+window.addEventListener("popstate", function () { if (meOpen) meClosePage(true); });
+
+document.getElementById("meBack").addEventListener("click", function () { meClosePage(false); });
+document.getElementById("pgMe").addEventListener("click", function (e) {
+  var t = e.target.closest("[data-me]");
+  if (!t) return;
+  var act = t.getAttribute("data-me");
+  if (act === "body") { meClosePage(false); switchTab("body"); return; }
+  if (act === "goals") { goalSheet(); return; }
+  if (act === "prefs") { settingsSheet(false); return; }
+  if (act === "editProfile") {
+    if (!meLogged()) return;
+    if (window.AuthUI) AuthUI.open({ profile: true });
     return;
   }
-  settingsSheet(U.tab === "diet");
+  if (act === "export" || act === "import") {
+    if (!meOnline()) { toast("离线状态，暂不可用"); return; }
+    if (act === "export") doExport(); else doImport();
+    return;
+  }
+  if (act === "logout") {
+    Auth.logout().then(function () {
+      toast("已退出登录");
+      meRender();
+    });
+    return;
+  }
+  if (act === "feedback" || act === "privacy") { toast("即将开放"); return; }
 });
+
+document.getElementById("btnMe").addEventListener("click", meOpenPage);
+window.addEventListener("ah-auth-changed", function () { mePaintEntry(); if (meOpen) meRender(); });
+window.addEventListener("ah-profile-saved", function () { mePaintEntry(); if (meOpen) meRender(); if (READY) render(); });
+window.addEventListener("online", function () { mePaintEntry(); if (meOpen) meRender(); });
+window.addEventListener("offline", function () { mePaintEntry(); if (meOpen) meRender(); });
 $("#restPlus").addEventListener("click", function () { Rest.add(30); });
 $("#restSkip").addEventListener("click", function () { Rest.stop(); });
 $("#lbClose").addEventListener("click", function () { $("#lightbox").hidden = true; });
@@ -5902,8 +6236,16 @@ render();
 loadAll().then(function () {
   render();
   /* 恢复登录态：只恢复，不弹登录页，断网也照常进 App */
+  U.authReady = false;
   if (window.Auth && Auth.enabled()) {
-    Auth.boot().then(function () { if (U.tab) render(); });
+    Auth.boot().then(function () {
+      U.authReady = true;
+      if (U.tab) render();
+      mePaintEntry();
+      if (meOpen) meRender();
+    });
+  } else {
+    U.authReady = true;
   }
   if (!Store.ok()) {
     setTimeout(function () { toast("存储受限：照片功能不可用，但记录仍会保存"); }, 900);
