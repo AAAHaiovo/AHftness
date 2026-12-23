@@ -3106,3 +3106,16 @@ body.on-plan-tab #view{padding-bottom:calc(var(--safe-b) + 190px)}
 body.on-plan-tab.resting #view{padding-bottom:calc(var(--safe-b) + 270px)}
 
 .plan-ht b{color:var(--tx)}
+
+/* Apple Music 榜单首页（原生壳 musicHome 返回的真实歌单/歌曲/专辑） */
+.home-art{
+  display:block; position:relative; overflow:hidden; flex:none;
+  background:var(--card3); color:var(--tx3); box-shadow:var(--sh-1);
+}
+.home-art.ph{display:grid; place-items:center}
+.home-art.ph svg{width:30%; height:30%}
+.home-art img{width:100%; height:100%; object-fit:cover; display:block}
+.home-art.lg{width:168px; height:168px; border-radius:18px; margin-bottom:8px}
+.home-art.md{width:148px; height:148px; border-radius:16px; margin-bottom:7px}
+.home-rank{flex:none; width:20px; text-align:center; font:600 12px var(--fm); color:var(--tx3); font-variant-numeric:tabular-nums}
+.home-song{padding-left:4px}

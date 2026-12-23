@@ -1185,15 +1185,7 @@ function runCountUps(root) {
     requestAnimationFrame(tick);
   });
 }
-/* 轻触反馈：任何可点元素按下时 8ms 轻震（iOS 壳映射为轻触觉） */
-document.addEventListener("pointerdown", function (e) {
-  var el = e.target.closest("button, [data-act], [data-me], [data-warm], [data-pickex], [data-pickadd]");
-  if (!el || el.disabled) return;
-  if (el.closest(".pr-celeb")) return;
-  var act = el.getAttribute("data-act");
-  if (act === "wStep") return;          /* 体重步进自己已有 12ms 反馈 */
-  vibrate(8);
-}, { passive: true });
+/* 轻触震动已取消：只在完成一组、休息结束、破纪录等关键节点保留震动，避免点什么都震 */
 
 /* ============================================================
    9. 屏幕渲染
@@ -7674,6 +7666,7 @@ var Music = (function () {
     open: false, status: "loading", canPlay: false, subKnown: false,
     kind: "songs", q: "", results: { songs: [], albums: [], playlists: [], artists: [] },
     loading: false, searched: false, error: "", busy: false, fallback: false,
+    home: { playlists: [], songs: [], albums: [], storefront: "" }, homeLoading: false, homeLoaded: false, chartLoading: null,
     player: { hasItem: false, title: "", artist: "", artwork: "", isPlaying: false, status: "stopped", time: 0 }
   };
   var waiter = {}, reqSeq = 0, searchT = null;
@@ -7785,9 +7778,12 @@ var Music = (function () {
     { title: "放松助眠", term: "助眠", cls: "mix-purple" },
     { title: "摇滚经典", term: "摇滚", cls: "mix-dark" }
   ];
-  function browseHTML() {
-    var h = '<div class="music-browse">';
-    h += '<div class="music-browse-h">热门歌单 <span>Apple Music</span></div>';
+  function homeArt(url, cls) {
+    if (!url) return '<span class="home-art ' + cls + ' ph">' + NOTE_SVG + "</span>";
+    return '<span class="home-art ' + cls + '"><img src="' + esc(url) + '" alt="" loading="lazy"></span>';
+  }
+  function staticBrowseHTML() {
+    var h = '<div class="music-browse-h">热门歌单 <span>Apple Music</span></div>';
     h += '<div class="music-feat-row">' + BROWSE_FEAT.map(function (c) {
       return '<button class="music-feat" data-music-focus="' + esc(c.term) + '">' +
         '<span class="music-cover ' + c.cls + '"><i class="mc-brand">Apple Music</i><small>' + esc(c.small) + '</small><b>' + esc(c.big) + '</b></span>' +
@@ -7799,6 +7795,51 @@ var Music = (function () {
         '<span class="mm-cover ' + c.cls + '">' + esc(c.title.slice(0, 2)) + '</span><b>' + esc(c.title) + '</b><span>Apple Music</span></button>';
     }).join("") + "</div>";
     h += '<div class="music-hint" style="padding-top:18px">点歌单卡片按主题搜索 Apple Music 曲库</div>';
+    return h;
+  }
+  function browseHTML() {
+    var home = M.home || {};
+    var pls = home.playlists || [], songs = home.songs || [], albums = home.albums || [];
+    if (!pls.length && !songs.length) {
+      if (M.homeLoading) return '<div class="music-browse"><div class="music-hint" style="padding:30px 8px">正在加载 Apple Music 热门内容…</div></div>';
+      return '<div class="music-browse">' + staticBrowseHTML() + "</div>";
+    }
+    var h = '<div class="music-browse">';
+    if (pls.length) {
+      h += '<div class="music-browse-h">热门歌单 <span>Apple Music</span></div>';
+      h += '<div class="music-feat-row">' + pls.slice(0, 5).map(function (p) {
+        return '<button class="music-feat" data-music-open="' + esc(p.url) + '">' +
+          homeArt(p.artwork, "lg") +
+          '<b class="music-tile-title">' + esc(p.name) + '</b><span class="music-tile-sub">Apple Music</span></button>';
+      }).join("") + "</div>";
+    }
+    if (pls.length > 5) {
+      h += '<div class="music-browse-h" style="margin-top:20px">推荐歌单</div>';
+      h += '<div class="music-mix-row">' + pls.slice(5, 12).map(function (p) {
+        return '<button class="music-mix" data-music-open="' + esc(p.url) + '">' +
+          homeArt(p.artwork, "md") +
+          '<b>' + esc(p.name) + '</b><span>Apple Music</span></button>';
+      }).join("") + "</div>";
+    }
+    if (songs.length) {
+      h += '<div class="music-browse-h" style="margin-top:20px">热门歌曲</div>';
+      h += '<div class="home-songs">' + songs.slice(0, 10).map(function (x, i) {
+        return '<button class="music-row home-song" data-music-chart="' + esc(x.id) + '">' +
+          '<span class="home-rank">' + (i + 1) + "</span>" +
+          artHTML(x.artwork, "sm") +
+          '<span class="music-row-i"><b>' + esc(x.name) + "</b><span>" + esc(x.artist) + "</span></span>" +
+          '<span class="music-row-go">' + (M.chartLoading === x.id ? "…" : S_PLAY) + "</span></button>";
+      }).join("") + "</div>";
+    }
+    if (albums.length) {
+      h += '<div class="music-browse-h" style="margin-top:20px">热门专辑</div>';
+      h += '<div class="music-mix-row">' + albums.slice(0, 8).map(function (a) {
+        return '<button class="music-mix" data-music-open="' + esc(a.url) + '">' +
+          homeArt(a.artwork, "md") +
+          '<b>' + esc(a.name) + "</b><span>" + esc(a.artist) + "</span></button>";
+      }).join("") + "</div>";
+    }
+    h += '<div class="music-hint" style="padding-top:14px">点歌单 / 专辑会在 Apple Music 中打开 · 点歌曲试听 30 秒</div>';
     h += "</div>";
     return h;
   }
@@ -7908,6 +7949,7 @@ var Music = (function () {
     h += '<div id="musicResults">' + resultsAreaHTML() + "</div>";
     sc.innerHTML = h;
     paintPlayer();
+    if (!M.homeLoaded && !M.homeLoading) setTimeout(loadHome, 0);
   }
   function refresh() {
     if (!available()) { M.status = "unsupported"; render(); return Promise.resolve(); }
@@ -7943,46 +7985,65 @@ var Music = (function () {
     });
   }
   function itunesFallback(q) {
-    var url = "https://itunes.apple.com/search?term=" + encodeURIComponent(q) + "&media=music&entity=song&limit=20";
-    fetch(url).then(function (r) { return r.json(); }).then(function (j) {
-      var list = (j.results || []).map(function (x) {
-        return {
-          id: String(x.trackId || x.collectionId || ""),
-          type: "preview",
-          title: x.trackName || "",
-          artist: x.artistName || "",
-          album: x.collectionName || "",
-          artwork: (x.artworkUrl100 || x.artworkUrl60 || "").replace("100x100", "300x300"),
-          durationMs: x.trackTimeMillis || 0,
-          previewUrl: x.previewUrl || ""
-        };
-      }).filter(function (x) { return x.title && x.previewUrl; });
+    function applySongs(list) {
       M.loading = false;
+      M.error = "";
       M.results = { songs: list, albums: [], playlists: [], artists: [] };
       M.searched = true;
       M.fallback = true;
       M.pvById = {};
       list.forEach(function (x) { M.pvById[x.id] = x; });
       paintResults();
-    }).catch(function () {
-      M.loading = false;
-      M.results = { songs: [], albums: [], playlists: [], artists: [] };
-      M.searched = true;
-      M.fallback = false;
-      M.error = "搜索失败：请检查网络连接";
-      paintResults();
-    });
+    }
+    function webFetch() {
+      var url = "https://itunes.apple.com/search?term=" + encodeURIComponent(q) +
+        "&media=music&entity=song&limit=20&country=us";
+      fetch(url).then(function (r) { return r.json(); }).then(function (j) {
+        var list = (j.results || []).map(function (x) {
+          return {
+            id: String(x.trackId || x.collectionId || ""),
+            type: "preview",
+            title: x.trackName || "",
+            artist: x.artistName || "",
+            album: x.collectionName || "",
+            artwork: (x.artworkUrl100 || x.artworkUrl60 || "").replace("100x100", "300x300"),
+            durationMs: x.trackTimeMillis || 0,
+            previewUrl: x.previewUrl || ""
+          };
+        }).filter(function (x) { return x.title; });
+        applySongs(list);
+      }).catch(function () {
+        M.loading = false;
+        M.results = { songs: [], albums: [], playlists: [], artists: [] };
+        M.searched = true;
+        M.fallback = false;
+        M.error = "搜索失败：请检查网络连接";
+        paintResults();
+      });
+    }
+    if (available()) {
+      call("itunesSearch", { term: q }).then(function (res) {
+        var list = res.ok && res.data && res.data.songs ? res.data.songs : [];
+        if (list.length) applySongs(list);
+        else webFetch();
+      });
+    } else {
+      webFetch();
+    }
   }
   function doSearch() {
     var q = M.q.trim();
     if (!q) { M.results = { songs: [], albums: [], playlists: [], artists: [] }; M.searched = false; M.loading = false; M.error = ""; M.fallback = false; paintResults(); return; }
     if (M.status !== "authorized") return;
     M.loading = true; M.error = ""; M.fallback = false; paintResults();
-    call("search", { term: q, limit: 12 }).then(function (res) {
+    /* 原生 MusicKit 搜索可能很慢或挂起（无权限时尤甚）：最多等 3.5 秒，超时直接走兜底 */
+    var nativeSearch = call("search", { term: q, limit: 12 });
+    var timeout = new Promise(function (resolve) { setTimeout(function () { resolve({ ok: false, error: "timeout" }); }, 3500); });
+    Promise.race([nativeSearch, timeout]).then(function (res) {
       var d = res.ok ? (res.data || {}) : {};
       var total = (d.songs || []).length + (d.albums || []).length + (d.playlists || []).length + (d.artists || []).length;
       if (!res.ok || !total) {
-        /* MusicKit 无权限 / 失败 / 空结果：改用 Apple 官方 iTunes Search 接口兜底 */
+        /* MusicKit 无权限 / 失败 / 超时 / 空结果：改用 Apple 官方 iTunes Search 接口兜底 */
         itunesFallback(q);
         return;
       }
@@ -7994,6 +8055,57 @@ var Music = (function () {
     });
   }
   /* ---- 试听播放（iTunes Search 返回的 30 秒 previewUrl，HTML5 Audio，无需 MusicKit） ---- */
+  function loadHome() {
+    if (M.homeLoading || !available()) return;
+    M.homeLoading = true;
+    if (!M.searched) paintResults();
+    call("musicHome").then(function (res) {
+      M.homeLoading = false;
+      M.homeLoaded = true;
+      if (res.ok && res.data) {
+        var d = res.data;
+        M.home = { playlists: d.playlists || [], songs: d.songs || [], albums: d.albums || [], storefront: d.storefront || "" };
+      }
+      if (M.open && !M.searched) paintResults();
+    });
+  }
+  function openMusic(url) {
+    if (!url) return;
+    if (available()) call("openMusicURL", { url: url });
+    else { try { window.open(url, "_blank"); } catch (e) {} }
+  }
+  function playChartSong(id) {
+    if (!id || M.chartLoading) return;
+    M.chartLoading = id;
+    paintResults();
+    call("lookupPreview", { id: id }).then(function (res) {
+      M.chartLoading = null;
+      if (!res.ok || !res.data || !res.data.previewUrl) {
+        toast("这首歌没有可试听的片段");
+        paintResults();
+        return;
+      }
+      var d = res.data, src = null;
+      (M.home.songs || []).forEach(function (x) { if (x.id === id) src = x; });
+      playPreviewItem({
+        id: id, type: "preview",
+        title: d.title || (src && src.name) || "",
+        artist: d.artist || (src && src.artist) || "",
+        album: d.album || "",
+        artwork: d.artwork || (src && src.artwork) || "",
+        previewUrl: d.previewUrl
+      });
+      paintResults();
+    });
+  }
+  function playPreviewItem(item) {
+    if (!item || !item.previewUrl) { toast("这首歌没有可试听的片段"); return; }
+    if (!M.pvById) M.pvById = {};
+    M.pvById[item.id] = item;
+    previewQueue = [item];
+    previewIndex = 0;
+    startPreview();
+  }
   function stopPreviewAudio() {
     if (previewAudio) { try { previewAudio.pause(); } catch (e) {} }
   }
@@ -8109,6 +8221,10 @@ var Music = (function () {
       doSearch();
       return;
     }
+    var opn = e.target.closest("[data-music-open]");
+    if (opn) { openMusic(opn.getAttribute("data-music-open")); return; }
+    var ch = e.target.closest("[data-music-chart]");
+    if (ch) { playChartSong(ch.getAttribute("data-music-chart")); return; }
     var row = e.target.closest("[data-music-play]");
     if (row) {
       var rt = row.getAttribute("data-music-type");
