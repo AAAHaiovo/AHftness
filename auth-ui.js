@@ -155,9 +155,9 @@ var AuthUI = (function () {
       '<section class="onb-page on" data-page="login">' +
         '<div class="onb-inner">' +
           '<div class="onb-hero">' +
-            '<svg class="onb-hero-mark" viewBox="0 0 628 659" aria-hidden="true"><use href="#ahMark"></use></svg>' +
+            '<svg class="onb-hero-mark" viewBox="0 0 451 464" aria-hidden="true"><use href="#ahMark"></use></svg>' +
             '<button class="onb-close" id="onbClose" type="button" aria-label="关闭登录">✕</button>' +
-            '<div class="onb-brand"><span class="onb-logo"><svg viewBox="0 0 628 659" aria-hidden="true"><use href="#ahMark"></use></svg></span>' +
+            '<div class="onb-brand"><span class="onb-logo"><svg viewBox="0 0 451 464" aria-hidden="true"><use href="#ahMark"></use></svg></span>' +
               '<span class="onb-wm">AH FITNESS</span></div>' +
             '<h1 class="onb-hero-h1">练得<em>清楚</em>，<br>才练得下去。</h1>' +
             '<div class="onb-hero-foot"><i></i><span>记录 · 身体 · 计划</span></div>' +
@@ -188,7 +188,7 @@ var AuthUI = (function () {
             '<div class="onb-name-meta"><span>NAME</span><span id="onbNameCount">0 / 12</span></div>' +
           "</div>" +
           '<div class="onb-preview">' +
-            '<svg class="onb-pv-mark" viewBox="0 0 628 659" aria-hidden="true"><use href="#ahMark"></use></svg>' +
+            '<svg class="onb-pv-mark" viewBox="0 0 451 464" aria-hidden="true"><use href="#ahMark"></use></svg>' +
             '<div class="onb-pv-top"><span class="onb-pv-g">首页问候 · PREVIEW</span><span class="onb-pv-date" id="onbPvDate"></span></div>' +
             '<div class="onb-pv-n"><span id="onbPvGreet">早上好</span>，<span class="onb-pv-nm" id="onbPvName">你</span></div>' +
           "</div>" +
@@ -261,7 +261,7 @@ var AuthUI = (function () {
       '<section class="onb-page" data-page="done">' +
         '<div class="onb-inner">' +
           '<div class="onb-done-hero">' +
-            '<svg class="onb-hero-mark" viewBox="0 0 628 659" aria-hidden="true"><use href="#ahMark"></use></svg>' +
+            '<svg class="onb-hero-mark" viewBox="0 0 451 464" aria-hidden="true"><use href="#ahMark"></use></svg>' +
             '<div class="onb-badge">已建档</div>' +
             '<div class="onb-k">PROFILE READY</div>' +
             '<h2><span id="onbDoneName">你</span>，<br>可以开始了。</h2>' +

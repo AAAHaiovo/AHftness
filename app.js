@@ -105,6 +105,8 @@ var DEFAULT_PLAN = {
   /* 计划换代号。手机上已经存了旧计划时，靠它决定要不要用新版覆盖。
      只改结构不改这个号，老用户永远看不到新计划。 */
   ver: 5,
+  split: "三分化",
+  splitPicked: true,
   /* 热身分五组：common = 每次必做（治体态）；d1–d4 = 当天专项（练哪就热哪）；
      ramp = 递增热身组（正式组之前的轻重量组）；after = 训练后静态拉伸。
      静态拉伸原来排在训练前 —— 会轻微掉力量，2026-10-16 挪到训练后了。 */
@@ -366,7 +368,11 @@ var DEFAULT_SETTINGS = {
   /* 训练反馈开关 */
   haptic: true,
   sound: true,
-  voice: true
+  voice: true,
+  /* PR 个人纪录独立开关 */
+  prAnim: true,
+  prSound: false,
+  prVibrate: true
 };
 /* 摄入目标不再固定填，改成按当天消耗倒推：消耗 − 缺口 */
 
@@ -448,7 +454,8 @@ var D = {                       // 数据（持久化）
   settings: null,
   photoMeta: [],                // [{id, date, pose}]
   foods: [],                    // 常吃清单 [{id,n,u,k,p,cat,last}]
-  meals: []                     // 每顿流水 [{id,date,meal,foods:[…],k,p}]
+  meals: [],                    // 每顿流水 [{id,date,meal,foods:[…],k,p}]
+  pr: null                      // 个人纪录：{ seeded, recs:{eid:{weight,reps,e1rm,volume}}, log:[…], goals:{date:phase} }
 };
 
 var U = {                       // 界面状态（不持久化）
@@ -468,7 +475,12 @@ var U = {                       // 界面状态（不持久化）
   warmOpen: false,              // 训练页「热身」是否展开（看详情回来还保持展开）
   warmAfterOpen: false,         // 训练页「训练后拉伸」是否展开
   foodQ: "",                    // 「记一顿」搜索框里的字（切分类/点菜都不清空）
-  focusPick: false              // 专注模式里是否开着「换动作」面板
+  focusPick: false,             // 专注模式里是否开着「换动作」面板
+  trainSeg: "plan",             // 训练页顶部：plan = 计划 / lib = 动作库
+  libPart: "all",               // 动作库左栏选中的部位
+  libQ: "",                     // 动作库左栏搜索框里的字（只搜名称）
+  libLimit: 60,                 // 动作库右栏当前显示多少条
+  planEdit: false               // 计划页左栏是否处于「批量改训练日名称」编辑态
 };
 
 var READY = false;
@@ -478,7 +490,7 @@ function loadAll() {
   return Promise.all([
     Store.get("plan"), Store.get("logs"), Store.get("weight"),
     Store.get("nutri"), Store.get("settings"), Store.get("photoMeta"),
-    Store.get("foods"), Store.get("meals")
+    Store.get("foods"), Store.get("meals"), Store.get("pr")
   ]).then(function (r) {
     /* 老计划没有 ver（当 1 看），比新版旧就整体换成新版。
        训练记录按动作 id 存，跟计划结构无关，所以换计划不会丢历史。 */
@@ -491,6 +503,11 @@ function loadAll() {
     }
     D.logs = r[1] || {};
     D.weight = r[2] || {};
+    /* 已有身体体重记录时，以身体页最新体重为准同步档案体重 */
+    (function () {
+      var lw = latestBodyWeight();
+      if (lw != null) syncProfileWeight(lw);
+    })();
     D.nutri = r[3] || {};
     D.settings = Object.assign({}, DEFAULT_SETTINGS, r[4] || {});
     /* 老数据没有 tdeeAuto：用设置里的体重推断它是不是自动算的。
@@ -506,6 +523,9 @@ function loadAll() {
     D.foods = r[6] == null ? JSON.parse(JSON.stringify(DEFAULT_FOODS)) : r[6];
     if (r[6] == null) save("foods");
     D.meals = r[7] || [];
+    D.pr = r[8] || null;
+    /* 老用户的历史训练记录先跑一遍，生成各动作的历史最好成绩（不写 logs、不改历史） */
+    try { prSeedFromLogs(); } catch (e) { console.warn("pr seed failed", e); }
     U.calMonth = new Date(new Date().getFullYear(), new Date().getMonth(), 1);
     READY = true;
   });
@@ -584,7 +604,7 @@ function lastRecord(eid, beforeDate) {
     if (beforeDate && d >= beforeDate) continue;
     var lg = D.logs[d];
     if (!lg || !lg.ex || !lg.ex[eid]) continue;
-    var sets = lg.ex[eid].filter(function (s) { return s.w || s.r; });
+    var sets = lg.ex[eid].filter(function (s) { return (s.w || s.r) && !isWarmupSet(s); });
     if (sets.length) return { date: d, sets: sets };
   }
   return null;
@@ -603,6 +623,7 @@ function bestE1RM(eid, excludeDate) {
     var lg = D.logs[d];
     if (!lg || !lg.ex || !lg.ex[eid]) return;
     lg.ex[eid].forEach(function (s) {
+      if (isWarmupSet(s)) return;
       var w = num(s.w), r = parseInt(s.r, 10);
       if (w > 0 && r > 0) best = Math.max(best, w * (1 + r / 30));
     });
@@ -832,28 +853,50 @@ function svgRing(pct, color, size) {
 /* ============================================================
    5. 休息倒计时
    ============================================================ */
+/* 锁屏 / 灵动岛实时倒计时：通过 iOS 原生壳的 live 消息桥驱动 ActivityKit。
+   浏览器 / PWA 里没有这个 handler，post 是空操作，不影响任何功能。 */
+var LiveAct = {
+  post: function (msg) {
+    try {
+      var h = window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.live;
+      if (h) h.postMessage(msg);
+    } catch (e) {}
+  },
+  start: function (sec, exercise, setLabel) {
+    this.post({ action: "start", restTotal: sec, endAt: Date.now() + sec * 1000, exercise: exercise || "组间休息", setLabel: setLabel || "" });
+  },
+  update: function (sec, endAt, exercise, setLabel) {
+    this.post({ action: "update", restTotal: sec, endAt: endAt || (Date.now() + sec * 1000), exercise: exercise || "组间休息", setLabel: setLabel || "" });
+  },
+  stop: function () { this.post({ action: "end" }); }
+};
+
 var Rest = (function () {
-  var endAt = 0, total = 0, tick = null, wakeLock = null;
+  var endAt = 0, total = 0, tick = null, wakeLock = null, liveLabel = "", liveSet = "";
   function el() { return $("#restBar"); }
   /* 计时条是 fixed 的，会盖住页面最后几十像素。body 上挂个类把底部留白撑开，
      否则最后一组的输入框永远被压在半透明黑条下面。 */
   function show(on) {
     el().hidden = !on;
+    if (!on) el().classList.remove("ending");
     document.body.classList.toggle("resting", on);
     syncViewScroll();
   }
   function start(sec, label) {
     total = sec; endAt = Date.now() + sec * 1000;
-    $("#restLabel").textContent = label || "组间休息";
+    liveLabel = label || "组间休息"; liveSet = "";
+    $("#restLabel").textContent = liveLabel;
     show(true); paint();
     if (tick) clearInterval(tick);
     tick = setInterval(paint, 200);
     keepAwake(true);
+    LiveAct.start(sec, liveLabel, liveSet);
   }
   function paint() {
     var left = Math.max(0, Math.round((endAt - Date.now()) / 1000));
     var m = Math.floor(left / 60), s = left % 60;
     $("#restTime").textContent = m + ":" + p2(s);
+    var rbar = el(); if (rbar) rbar.classList.toggle("ending", left > 0 && left <= 10);
     var pct = total ? clamp(1 - left / total, 0, 1) : 0;
     $("#restFill").style.width = (pct * 100) + "%";
     if (left <= 0) { finish(); }
@@ -869,8 +912,9 @@ var Rest = (function () {
     if (tick) { clearInterval(tick); tick = null; }
     show(false);
     keepAwake(false);
+    LiveAct.stop();
   }
-  function add(sec) { endAt += sec * 1000; total += sec; paint(); }
+  function add(sec) { endAt += sec * 1000; total += sec; paint(); LiveAct.update(total, endAt, liveLabel, liveSet); }
   function keepAwake(on) {
     try {
       if (on && "wakeLock" in navigator && !wakeLock) {
@@ -980,6 +1024,7 @@ function refreshSheet() {
   if (!sheetRefresh) return;
   var sb = $("#sheetBody"), y = sb.scrollTop;   /* 记住滚到哪了…… */
   sb.innerHTML = sheetRefresh();
+  initSegIndicators();
   sb.scrollTop = y;                             /* ……重绘完还回去，别弹回顶部 */
 }
 
@@ -998,6 +1043,7 @@ function openSheet(title, bodyHTML, onDone, doneLabel, opts) {
   sheetOnCancel = null;
   sb.scrollTop = 0;
   sb.innerHTML = bodyHTML;
+  initSegIndicators();
   /* 已经从底部弹着的时候再开一层（比如记一顿 → 编辑常吃），
      内容轻轻换过去；从关闭状态打开则交给弹层自己的上滑动画。 */
   if (wasOpen) {
@@ -1032,6 +1078,8 @@ function closeSheet() {
   var v = $("#view"), y = v ? v.scrollTop : 0;
   render();
   if (v) v.scrollTop = y;
+  /* 「我的」页面还开着时（例如从偏好小弹层返回），同步刷新里面的摘要文字 */
+  if (typeof meOpen !== "undefined" && meOpen) meRender();
 }
 function lightbox(src) {
   $("#lbImg").src = src;
@@ -1057,6 +1105,86 @@ function buildTabs() {
   }).join("");
 }
 
+
+/* ============================================================
+   交互体验：分段滑块 / 数字脉冲 / 完成一组轻提示 / 数字滚动 / 按键轻震
+   统一遵循系统「减少动态效果」与设置里的触觉反馈开关
+   ============================================================ */
+function initSegIndicators() {
+  Array.prototype.forEach.call(document.querySelectorAll(".seg"), function (seg) {
+    var btns = Array.prototype.filter.call(seg.children, function (el) { return el.tagName === "BUTTON"; });
+    if (btns.length < 2) return;
+    seg.classList.add("has-thumb");
+    var thumb = seg.querySelector(".seg-thumb");
+    if (!thumb) {
+      thumb = document.createElement("span");
+      thumb.className = "seg-thumb";
+      thumb.setAttribute("aria-hidden", "true");
+      seg.insertBefore(thumb, seg.firstChild);
+    }
+    var idx = 0;
+    btns.forEach(function (b, i) { if (b.classList.contains("on")) idx = i; });
+    thumb.style.width = "calc((100% - 6px) / " + btns.length + ")";
+    thumb.style.transform = "translateX(" + (idx * 100) + "%)";
+  });
+}
+/* 分段切换点击瞬间先把滑块移过去（面板随后才重绘） */
+document.addEventListener("click", function (e) {
+  var b = e.target.closest(".seg > button");
+  if (!b) return;
+  var seg = b.parentNode;
+  var btns = Array.prototype.filter.call(seg.children, function (el) { return el.tagName === "BUTTON"; });
+  var idx = btns.indexOf(b);
+  var thumb = seg.querySelector(".seg-thumb");
+  if (thumb && idx >= 0) thumb.style.transform = "translateX(" + (idx * 100) + "%)";
+}, true);
+
+function pulseEl(el) {
+  if (!el || prReduceMotion()) return;
+  el.classList.remove("num-pop");
+  void el.offsetWidth;
+  el.classList.add("num-pop");
+  setTimeout(function () { el.classList.remove("num-pop"); }, 260);
+}
+function showSetFlash(text) {
+  if (prReduceMotion()) return;
+  var old = document.querySelector(".set-flash");
+  if (old) old.remove();
+  var d = document.createElement("div");
+  d.className = "set-flash";
+  d.innerHTML = '<span class="sf-check">✓</span><span>' + esc(text) + "</span>";
+  document.body.appendChild(d);
+  setTimeout(function () { if (d.parentNode) d.classList.add("out"); }, 520);
+  setTimeout(function () { try { d.remove(); } catch (e) {} }, 820);
+}
+function runCountUps(root) {
+  if (!root || prReduceMotion()) return;
+  var els = root.querySelectorAll("[data-count]");
+  Array.prototype.forEach.call(els, function (el) {
+    var target = parseFloat(el.getAttribute("data-count"));
+    if (!(target > 0)) return;
+    var dec = parseInt(el.getAttribute("data-dec") || "0", 10);
+    var start = performance.now(), dur = 520;
+    function tick(now) {
+      var p = Math.min(1, (now - start) / dur);
+      var e = 1 - Math.pow(1 - p, 3);
+      el.textContent = fmt(target * e, dec);
+      if (p < 1) requestAnimationFrame(tick);
+      else el.textContent = fmt(target, dec);
+    }
+    requestAnimationFrame(tick);
+  });
+}
+/* 轻触反馈：任何可点元素按下时 8ms 轻震（iOS 壳映射为轻触觉） */
+document.addEventListener("pointerdown", function (e) {
+  var el = e.target.closest("button, [data-act], [data-me], [data-warm], [data-pickex], [data-pickadd]");
+  if (!el || el.disabled) return;
+  if (el.closest(".pr-celeb")) return;
+  var act = el.getAttribute("data-act");
+  if (act === "wStep") return;          /* 体重步进自己已有 12ms 反馈 */
+  vibrate(8);
+}, { passive: true });
+
 /* ============================================================
    9. 屏幕渲染
    ============================================================ */
@@ -1079,7 +1207,10 @@ function renderCurrentTab() {
   else if (U.tab === "body") html = viewBody();
   else html = viewPlan();
   $("#view").innerHTML = '<div class="view-inner" id="viewInner">' + html + "</div>";
+  if (U.tab === "cal" && U.calSeg === "month") calSyncHeight(false);
+  if (U.tab === "plan" && U.trainSeg === "lib") scheduleThumbScan();
   setHeader();
+  initSegIndicators();
   if (U.tab === "train") restoreFocus();
   if (U.tab === "diet") {
     var nextP = ringPct("dietRingP"), nextK = ringPct("dietRingK");
@@ -1178,26 +1309,45 @@ function switchTab(next) {
 }
 
 function setHeader() {
-  var t = "", s = "";
+  var t = "";
   if (U.tab === "train") {
     var did = todayDayId(), d = findDay(did);
     t = d ? d.title : (did === "rest" ? "休息日" : "训练");
-    var tlg = D.logs[ds()];
-    s = d ? (d.tab + " · " + (tlg ? (tlg.end ? "已结束" : "进行中") : "未开始")) : "练三天休一天";
-  } else if (U.tab === "cal") { t = "日历"; s = ds(); }
-  else if (U.tab === "diet") { t = "饮食"; s = ds(); }
-  else if (U.tab === "body") { t = "身体"; s = "体重 " + latestWeightTxt(); }
-  else {
-    t = "计划";
-    s = "三分化 · 点看记录 · 长按看要点";
-  }
+  } else if (U.tab === "cal") { t = "日历"; }
+  else if (U.tab === "diet") { t = "饮食"; }
+  else if (U.tab === "body") { t = "身体"; }
+  else { t = "计划"; }
   $("#hdrTitle").textContent = t;
-  $("#hdrSub").textContent = s;
   mePaintEntry();
 }
 function latestWeightTxt() {
   var ks = Object.keys(D.weight).sort();
   return ks.length ? fmt(D.weight[ks[ks.length - 1]], 1) + " kg" : "未记录";
+}
+/* 身体页每日体重 D.weight[日期] 是唯一数据源；
+   「我的」档案里的 ah_profile.weight 与它双向保持一致。 */
+function latestBodyWeight() {
+  var ks = Object.keys(D.weight || {}).sort();
+  if (!ks.length) return null;
+  var v = num(D.weight[ks[ks.length - 1]]);
+  return v > 0 ? v : null;
+}
+function meEffectiveWeight(p) {
+  var w = latestBodyWeight();
+  if (w != null) return w;
+  var pw = p && p.weight != null ? parseFloat(p.weight) : NaN;
+  return isNaN(pw) ? null : pw;
+}
+function syncProfileWeight(w) {
+  w = parseFloat(w);
+  if (!(w > 0)) return;
+  var p = null;
+  try { p = JSON.parse(localStorage.getItem("ah_profile") || "null"); } catch (e) {}
+  if (!p) return;
+  var v = Math.round(w * 10) / 10;
+  if (parseFloat(p.weight) === v) return;
+  p.weight = v;
+  try { localStorage.setItem("ah_profile", JSON.stringify(p)); } catch (e) {}
 }
 
 /* 日历 / 部位频率、体重 / 照片这类分段切换：
@@ -1239,7 +1389,511 @@ function switchSegPanel(apply) {
 }
 
 /* ---------------- 训练 ---------------- */
+/* ============================================================
+   9b. 训练页顶部：计划 / 动作库（左右分栏，可左右滑动切换）
+   ------------------------------------------------------------
+   数据全部复用现有 D.plan / D.logs 与 exercise-index.js；
+   底部「计划」tab 仍读写同一份 D.plan。
+   ============================================================ */
+var PLAN_SPLITS = {
+  "五分化": ["胸", "背", "肩", "腿", "手臂"],
+  "四分化": ["胸 + 三头", "背 + 二头", "肩 + 腹部", "腿 + 臀"],
+  "三分化": ["胸 + 三头", "背 + 二头", "肩 + 腿 + 臀"],
+  "自定义": []
+};
+var LIB_PARTS = [
+  ["all", "全部"], ["胸", "胸部"], ["背", "背部"], ["肩", "肩部"],
+  ["三头", "三头"], ["二头", "二头"], ["前臂", "前臂"],
+  ["腿", "腿部"], ["臀", "臀部"], ["核心", "核心"], ["有氧", "有氧"]
+];
+
+function dayShort(nm) {
+  var s = String(nm || "").replace(/\s+/g, "");
+  return s.slice(0, 5) || "训练";
+}
+function planSplitOf() {
+  var p = D.plan || {};
+  if (p.split && PLAN_SPLITS[p.split]) return p.split;
+  var n = (p.days || []).length;
+  if (!n) return "";
+  if (n === 5) return "五分化";
+  if (n === 4) return ((p.ver || 5) >= 5 && p.cycle && p.cycle.indexOf("d4") >= 0) ? "三分化" : "四分化";
+  if (n === 3) return "三分化";
+  return "自定义";
+}
+function planSelDay() {
+  var days = (D.plan && D.plan.days) || [];
+  var ids = days.map(function (d) { return d.id; });
+  if (!U.planDay || ids.indexOf(U.planDay) < 0) {
+    var td = todayDayId();
+    U.planDay = ids.indexOf(td) >= 0 ? td : (ids[0] || null);
+  }
+  return U.planDay ? findDay(U.planDay) : null;
+}
+
+/* 训练页（底部第 1 个 tab）：保持最初的「今日训练」页面 */
 function viewTrain() {
+  return viewTodayHTML();
+}
+
+/* 计划页（底部「计划」tab）：计划 / 动作库左右分栏 */
+function viewPlanSplit() {
+  var seg = U.trainSeg === "lib" ? "lib" : "plan";
+  var h = '<div class="seg tr-seg">' +
+    '<button data-act="trainSeg" data-v="plan" class="' + (seg === "plan" ? "on" : "") + '">计划</button>' +
+    '<button data-act="trainSeg" data-v="lib" class="' + (seg === "lib" ? "on" : "") + '">动作库</button></div>';
+  h += '<div class="tr-pane" id="trPane">' + (seg === "lib" ? trainLibHTML() : trainPlanHTML()) + "</div>";
+  return h;
+}
+
+function switchTrainSeg(seg, dir) {
+  if (seg !== "plan" && seg !== "lib") return;
+  if (U.trainSeg === seg) return;
+  U.planEdit = false;
+  U.trainSeg = seg;
+  if (dir == null) dir = seg === "lib" ? 1 : -1;
+  render();
+  var sc = $("#view"); if (sc) sc.scrollTop = 0;
+  var pane = document.getElementById("trPane");
+  if (pane) {
+    var cls = dir > 0 ? "tr-enter-r" : "tr-enter-l";
+    pane.classList.add(cls);
+    void pane.offsetWidth;
+    requestAnimationFrame(function () { pane.classList.remove(cls); });
+  }
+}
+
+/* ---------- 计划面板 ---------- */
+function trainPlanHTML() {
+  var days = (D.plan && D.plan.days) || [];
+  var split = planSplitOf();
+  var cur = planSelDay();
+  /* 分化类型只在「刚开始没有任何计划」时推荐选择；选过 / 已有计划后不再展示 */
+  var needPick = !days.length && !(D.plan && D.plan.splitPicked);
+
+  /* 左栏：刚开始选分化类型；之后只显示每天的名称（可在「编辑」里统一改名） */
+  var l = '<div class="tr-left">';
+  if (needPick) {
+    l += '<div class="tr-lbl tr-lbl-pick">选择分化类型</div>';
+    l += '<div class="tr-splits tr-splits-pick">' + ["五分化", "四分化", "三分化", "自定义"].map(function (s) {
+      return '<button class="tr-split' + (split === s ? " on" : "") + '" data-act="planSplit" data-v="' + s + '">' + s + "</button>";
+    }).join("") + "</div>";
+  } else {
+    var editing = !!U.planEdit;
+    l += '<div class="tr-lhead"><span class="tr-lbl">训练日</span>' +
+      (days.length && !editing ? '<button class="tr-ledit" data-act="planEditDays">编辑</button>' : "") + "</div>";
+    if (!days.length) {
+      l += '<div class="tr-empty-l">还没有训练日<br>点下面添加</div>';
+    } else if (editing) {
+      l += '<div class="tr-days tr-days-edit">';
+      days.forEach(function (d, i) {
+        l += '<div class="tr-dayrow editing">' +
+          '<span class="tr-day-i">' + (i + 1) + "</span>" +
+          '<input class="tr-day-input" data-day="' + d.id + '" type="text" autocomplete="off" value="' + esc(d.title) + '" placeholder="训练日名称">' +
+          "</div>";
+      });
+      l += "</div>";
+      l += '<div class="tr-editbtns"><button class="tr-edit-cancel" data-act="planEditCancel">取消</button>' +
+        '<button class="tr-edit-save" data-act="planEditSave">保存</button></div>';
+    } else {
+      l += '<div class="tr-days">';
+      days.forEach(function (d, i) {
+        var on = cur && cur.id === d.id;
+        l += '<div class="tr-dayrow' + (on ? " on" : "") + '">' +
+          '<button class="tr-day" data-act="planSelDay" data-v="' + d.id + '">' +
+            '<span class="tr-day-i">' + (i + 1) + '</span><span class="tr-day-t">' + esc(d.title) + "</span></button>" +
+          "</div>";
+      });
+      l += "</div>";
+    }
+    if (split === "自定义" && !editing) l += '<button class="tr-addday" data-act="planAddDay">+ 添加训练日</button>';
+  }
+  l += "</div>";
+
+  /* 右栏：选中那天的动作（顶部留白，和左栏「训练日」标题下的日期卡对齐） */
+  var r = '<div class="tr-right tr-plan-right">';
+  if (!cur) {
+    r += '<div class="tr-empty">' + (days.length ? "在左边选一天" : (needPick ? "在左边选择分化类型" : "在左边添加训练日")) + "</div>";
+  } else {
+    r += '<div class="tr-exlist">';
+    if (!cur.ex.length) r += '<div class="tr-empty">这一天还没有动作<br>点下面从动作库添加</div>';
+    cur.ex.forEach(function (ex, i) {
+      r += '<div class="tr-exrow">' +
+        '<button class="tr-exmain" data-act="exInfo" data-ex="' + ex.id + '" data-longpress="ex">' +
+          '<span class="tr-exi">' + (i + 1) + "</span>" +
+          '<span class="tr-exbody"><b>' + esc(ex.n) + "</b><small>" + ex.s + "×" + esc(ex.r) + " · " + esc(ex.mg) + "</small></span>" +
+        "</button>" +
+        '<button class="tr-exed" data-act="editEx" data-ex="' + ex.id + '" aria-label="编辑动作">⋯</button>' +
+        "</div>";
+    });
+    r += "</div>";
+    r += '<button class="tr-add" data-act="planAddEx" data-day="' + cur.id + '">+ 添加动作</button>';
+  }
+  r += "</div>";
+  return '<div class="tr-split-wrap">' + l + r + "</div>";
+}
+
+function choosePlanSplit(name) {
+  if (!PLAN_SPLITS[name]) return;
+  var cur = planSplitOf();
+  if (cur === name) {
+    if (name === "自定义") toast("当前已经是自定义计划");
+    return;
+  }
+  var hasDays = D.plan.days && D.plan.days.length;
+  if (!hasDays) { applyPlanSplit(name); return; }
+  var names = PLAN_SPLITS[name];
+  var h = '<div class="note">切换到「' + name + "」会把计划重建为模板天数" +
+    (names.length ? "（" + names.map(esc).join(" / ") + "）" : "（空白，自己逐天添加）") +
+    "，动作列表需要重新添加。<br>已有训练记录不受影响，全部保留。</div>" +
+    '<div class="tr-confirm-btns"><button class="btn sec" data-confirm-split="cancel">取消</button>' +
+    '<button class="btn" data-confirm-split="ok">确定切换</button></div>';
+  openSheet("切换为" + name, h, null, "关闭");
+  $("#sheetBody").onclick = function (e) {
+    var b = e.target.closest("[data-confirm-split]"); if (!b) return;
+    if (b.getAttribute("data-confirm-split") === "ok") {
+      applyPlanSplit(name);
+      closeSheet();
+    } else closeSheet();
+  };
+}
+
+function applyPlanSplit(name) {
+  var names = PLAN_SPLITS[name] || [];
+  var prev = D.plan || {};
+  var stamp = Date.now().toString(36);
+  var days = names.map(function (nm, i) {
+    return { id: "p" + stamp + i, tab: "DAY " + (i + 1), title: nm, short: dayShort(nm), hint: "", ex: [] };
+  });
+  var cycle = days.map(function (d) { return d.id; });
+  if (name !== "自定义" && cycle.length) cycle.push("rest");
+  D.plan = {
+    ver: prev.ver || DEFAULT_PLAN.ver,
+    split: name,
+    splitPicked: true,
+    warmup: prev.warmup || JSON.parse(JSON.stringify(DEFAULT_PLAN.warmup)),
+    warmGifs: prev.warmGifs || {},
+    archived: prev.archived || [],
+    days: days,
+    cycle: cycle
+  };
+  U.planDay = days.length ? days[0].id : null;
+  save("plan");
+  render();
+  toast(name === "自定义" ? "自定义计划：在左边添加训练日" : "已切换为" + name + "，从右边添加动作");
+}
+
+function planAddDaySheet() {
+  var h = '<div class="fld"><label>训练日名称</label>' +
+    '<input id="planDayTitle" type="text" autocomplete="off" placeholder="比如：胸 + 三头"></div>' +
+    '<div class="note">只建天数名称，动作之后在右边添加。</div>';
+  openSheet("添加训练日", h, function () {
+    var nm = $("#planDayTitle").value.trim();
+    if (!nm) { toast("给这一天起个名字"); return "keep"; }
+    addPlanDay(nm);
+  }, "添加");
+  setTimeout(function () { var el = $("#planDayTitle"); if (el) el.focus(); }, 350);
+}
+function addPlanDay(nm) {
+  var days = D.plan.days;
+  var n = days.length;
+  var d = { id: "p" + Date.now().toString(36) + n, tab: "DAY " + (n + 1), title: nm, short: dayShort(nm), hint: "", ex: [] };
+  days.push(d);
+  if (!D.plan.cycle || !(D.plan.cycle instanceof Array)) D.plan.cycle = [];
+  if (D.plan.cycle.indexOf(d.id) < 0) D.plan.cycle.push(d.id);
+  if (!D.plan.split) D.plan.split = "自定义";
+  save("plan");
+  U.planDay = d.id;
+  render();
+  toast("已添加训练日「" + nm + "」");
+}
+function planDayNameSheet(dayId) {
+  var d = findDay(dayId); if (!d) return;
+  var isCustom = planSplitOf() === "自定义";
+  var hasLogs = Object.keys(D.logs || {}).some(function (k) { return D.logs[k] && D.logs[k].dayId === dayId; });
+  var h = '<div class="fld"><label>训练日名称</label>' +
+    '<input id="planDayTitle" type="text" autocomplete="off" value="' + esc(d.title) + '"></div>';
+  if (isCustom) {
+    h += '<div class="note">' + (hasLogs ? "这一天已有训练记录，不能删除。" : "自定义计划里可以删除这个训练日。") + "</div>";
+    if (!hasLogs) h += '<div class="pad" style="margin-top:12px"><button class="btn sec sm" data-planrmday="' + dayId + '" style="color:var(--red)">删除这一天</button></div>';
+  }
+  openSheet("修改训练日名称", h, function () {
+    var nm = $("#planDayTitle").value.trim();
+    if (!nm) { toast("名称不能为空"); return "keep"; }
+    d.title = nm; d.short = dayShort(nm);
+    save("plan");
+    render();
+    toast("已改名为「" + nm + "」");
+  }, "保存");
+  $("#sheetBody").onclick = function (e) {
+    var b = e.target.closest("[data-planrmday]"); if (!b) return;
+    if (b.getAttribute("data-arm") !== "1") { b.setAttribute("data-arm", "1"); b.textContent = "再点一次确认删除"; return; }
+    removePlanDay(dayId);
+    closeSheet();
+  };
+  setTimeout(function () { var el = $("#planDayTitle"); if (el) el.focus(); }, 350);
+}
+function removePlanDay(dayId) {
+  D.plan.days = D.plan.days.filter(function (d) { return d.id !== dayId; });
+  D.plan.cycle = (D.plan.cycle || []).filter(function (id) { return id !== dayId; });
+  if (!D.plan.cycle.length) D.plan.cycle = D.plan.days.map(function (d) { return d.id; });
+  if (U.planDay === dayId) U.planDay = D.plan.days.length ? D.plan.days[0].id : null;
+  save("plan");
+  render();
+  toast("已删除训练日");
+}
+
+/* ---------- 动作库筛选（只按名称搜索） ---------- */
+function libPartHit(rec, part) {
+  if (!part || part === "all") return true;
+  if (part === "胸") return rec.b === "chest";
+  if (part === "背") return rec.b === "back";
+  if (part === "肩") return rec.b === "shoulders";
+  if (part === "三头") return rec.b === "upper arms" && rec.t === "triceps";
+  if (part === "二头") return rec.b === "upper arms" && rec.t === "biceps";
+  if (part === "前臂") return rec.b === "lower arms";
+  if (part === "臀") return rec.b === "upper legs" && rec.t === "glutes";
+  if (part === "腿") return (rec.b === "upper legs" && rec.t !== "glutes") || rec.b === "lower legs";
+  if (part === "核心") return rec.b === "waist";
+  if (part === "有氧") return rec.b === "cardio";
+  return true;
+}
+function libFilter(q, part, limit) {
+  var list = window.EX_INDEX || [];
+  var raw = String(q == null ? "" : q).trim().toLowerCase();
+  var out = [];
+  for (var i = 0; i < list.length; i++) {
+    var r = list[i];
+    if (!libPartHit(r, part)) continue;
+    if (raw) {
+      var zn = String(r.z || "").toLowerCase(), en = String(r.n || "").toLowerCase();
+      if (zn.indexOf(raw) < 0 && en.indexOf(raw) < 0) continue;
+    }
+    out.push(r);
+  }
+  return { total: out.length, list: out.slice(0, limit || 60) };
+}
+function libRecMg(rec) {
+  if (rec.b === "chest") return "胸";
+  if (rec.b === "back") return "背";
+  if (rec.b === "shoulders") return "肩";
+  if (rec.b === "upper arms") return rec.t === "biceps" ? "二头" : rec.t === "triceps" ? "三头" : "三头";
+  if (rec.b === "lower arms") return "二头";
+  if (rec.b === "upper legs") return rec.t === "glutes" ? "臀" : "腿";
+  if (rec.b === "lower legs") return "腿";
+  if (rec.b === "waist") return "核心";
+  return "核心";
+}
+
+/* 动作库照片：优先 CDN 直链 + 懒加载；失败时再走 GitHub API 取原图并缓存在本机 */
+function libThumbHTML(rec) {
+  if (!rec || !rec.m) return '<span class="tr-thumb"></span>';
+  var src = EX_CDN + "images/" + encodeURIComponent(rec.m);
+  return '<span class="tr-thumb"><img data-thumb="' + esc(rec.m) + '" src="' + esc(src) + '" loading="lazy" alt=""></span>';
+}
+var thumbApiOff = false, thumbQueue = [], thumbBusy = 0;
+function applyThumb(img, url) {
+  if (!img || !img.isConnected) return;
+  img.style.opacity = "1";
+  if (url) img.src = url;
+}
+function runThumbQueue() {
+  while (thumbBusy < 2 && thumbQueue.length && !thumbApiOff) {
+    var job = thumbQueue.shift();
+    thumbBusy++;
+    (function (job) {
+      Store.get("thumb:" + job.m).then(function (cached) {
+        if (typeof cached === "string" && cached.indexOf("data:image") === 0) { applyThumb(job.img, cached); return null; }
+        return fetch("https://api.github.com/repos/hasaneyldrm/exercises-dataset/contents/images/" +
+          encodeURIComponent(job.m), { headers: { "Accept": "application/vnd.github.raw" } })
+          .then(function (r) {
+            if (r.status === 403 || r.status === 429) { thumbApiOff = true; throw new Error("rate"); }
+            if (!r.ok) throw new Error("thumb " + r.status);
+            return r.blob();
+          })
+          .then(function (blob) { return blobToDataURL(new Blob([blob], { type: "image/jpeg" })); })
+          .then(function (dataUrl) {
+            if (dataUrl) {
+              Store.set("thumb:" + job.m, dataUrl).catch(function () {});
+              applyThumb(job.img, dataUrl);
+            }
+          });
+      }).catch(function () {}).then(function () { thumbBusy--; runThumbQueue(); });
+    })(job);
+  }
+}
+/* CDN 失败/超时后的第二来源：github.com 的 raw 直链（不占 API 次数） */
+var GH_IMG_BASE = "https://github.com/hasaneyldrm/exercises-dataset/raw/main/images/";
+function queueThumbApi(img) {
+  if (!img || img.getAttribute("data-api-tried")) return;
+  img.setAttribute("data-api-tried", "1");
+  if (thumbApiOff) return;
+  thumbQueue.push({ img: img, m: img.getAttribute("data-thumb") });
+  runThumbQueue();
+}
+function queueThumbFallback(img) {
+  if (!img || img.getAttribute("data-tried")) return;
+  img.setAttribute("data-tried", "1");
+  img.style.opacity = "0";
+  img.addEventListener("load", function () { img.style.opacity = "1"; }, { once: true });
+  img.src = GH_IMG_BASE + encodeURIComponent(img.getAttribute("data-thumb"));
+}
+/* CDN 可能很慢或一直挂着不报错：在视口附近的图超过约 2 秒还没出来，就走备用地址 */
+var thumbScanT = null;
+function scanStalledThumbs() {
+  var imgs = document.querySelectorAll(".tr-thumb img");
+  var vh = window.innerHeight || 800;
+  Array.prototype.forEach.call(imgs, function (img) {
+    if (img.getAttribute("data-tried")) return;
+    if (img.complete && img.naturalWidth > 0) return;
+    var r = img.getBoundingClientRect();
+    if (r.width === 0 && r.height === 0) return;
+    if (r.top < vh + 200 && r.bottom > -200) queueThumbFallback(img);
+  });
+}
+function scheduleThumbScan(delay) {
+  clearTimeout(thumbScanT);
+  thumbScanT = setTimeout(scanStalledThumbs, delay == null ? 1800 : delay);
+}
+/* 图片加载失败不冒泡，用捕获阶段接住：第一备用地址也失败时，最后再走 GitHub API */
+document.addEventListener("error", function (e) {
+  var img = e.target;
+  if (!img || img.tagName !== "IMG" || !img.hasAttribute("data-thumb")) return;
+  if (!img.getAttribute("data-tried")) queueThumbFallback(img);
+  else queueThumbApi(img);
+}, true);
+
+/* ---------- 动作库面板 ---------- */
+function libRowsHTML() {
+  var res = libFilter(U.libQ, U.libPart || "all", U.libLimit || 60);
+  var h = res.total ? "" : '<div class="tr-libhint">没有匹配的动作</div>';
+  if (res.list.length) {
+    h += res.list.map(function (r) {
+      return '<button class="tr-librow" data-act="libInfo" data-rec="' + r.i + '">' +
+        libThumbHTML(r) +
+        '<span class="tr-libtxt"><b>' + esc(r.z || r.n) + "</b>" +
+        "<small>" + esc(r.n) + " · " + esc(EX_EQ_ZH[r.e] || r.e || "") + "</small></span></button>";
+    }).join("");
+  }
+  if (res.total > res.list.length) h += '<button class="tr-libmore" data-act="libMore">加载更多</button>';
+  return h;
+}
+function paintLibList() {
+  var el = document.getElementById("libList");
+  if (el) el.innerHTML = libRowsHTML();
+  scheduleThumbScan();
+}
+function trainLibHTML() {
+  var part = U.libPart || "all";
+  var h = '<div class="tr-split-wrap">';
+  h += '<div class="tr-left tr-lib-left">' +
+    '<div class="tr-searchbox"><input id="libSearch" type="search" autocomplete="off" placeholder="搜索动作名称" value="' + esc(U.libQ || "") + '"></div>' +
+    '<div class="tr-cats">' + LIB_PARTS.map(function (p) {
+      return '<button class="tr-cat' + (p[0] === part ? " on" : "") + '" data-act="libPart" data-v="' + p[0] + '">' + p[1] + "</button>";
+    }).join("") + "</div></div>";
+  h += '<div class="tr-right" id="libList">' + libRowsHTML() + "</div>";
+  h += "</div>";
+  return h;
+}
+
+/* 动作库条目详情：用数据集 id 临时构造一个只读动作对象，复用现成详情页 */
+function libTempEx(rec) {
+  return {
+    id: rec.i, n: rec.z || rec.n, mg: libRecMg(rec),
+    s: 3, r: "8–12", c: "", b: "", rest: 90,
+    gifId: rec.i, gifFile: rec.g, gifName: rec.n
+  };
+}
+function libExInfoSheet(rec) {
+  if (!rec) return;
+  exInfoSheet(rec.i, libTempEx(rec), { library: true, rec: rec });
+}
+
+/* ---------- 从动作库往某一天加动作 ---------- */
+function planAddExSheet(dayId) {
+  var day = findDay(dayId); if (!day) return;
+  var st = { q: "", part: "all" };
+  var h = '<div class="tr-pick">' +
+    '<div class="tr-searchbox"><input id="planExSearch" type="search" autocomplete="off" placeholder="搜索动作名称"></div>' +
+    '<div class="tr-pickparts" id="planExParts">' + LIB_PARTS.map(function (p) {
+      return '<button class="tr-pickpart' + (p[0] === st.part ? " on" : "") + '" data-pickpart="' + p[0] + '">' + p[1] + "</button>";
+    }).join("") + "</div>" +
+    '<div class="tr-pickhint" id="planExHint"></div>' +
+    '<div class="tr-picklist" id="planExResults"></div>' +
+    "</div>";
+  openSheet("添加动作 · " + day.title, h, null, "关闭");
+  function paint() {
+    var res = libFilter(st.q, st.part, 60);
+    var hint = document.getElementById("planExHint");
+    if (hint) {
+      hint.style.display = res.total ? "none" : "";
+      hint.textContent = res.total ? "" : "没有匹配的动作，换个关键词试试";
+    }
+    var box = document.getElementById("planExResults");
+    if (!box) return;
+    box.innerHTML = res.list.map(function (r) {
+      var added = day.ex.some(function (x) { return x.libId === r.i; });
+      return '<button class="tr-librow' + (added ? " added" : "") + '" data-pickadd="' + r.i + '"' + (added ? " disabled" : "") + ">" +
+        libThumbHTML(r) +
+        '<span class="tr-libtxt"><b>' + esc(r.z || r.n) + (added ? " · 已添加" : "") + "</b>" +
+        "<small>" + esc(r.n) + " · " + esc(EX_EQ_ZH[r.e] || r.e || "") + "</small></span></button>";
+    }).join("");
+  }
+  paint();
+  scheduleThumbScan();
+  $("#sheetBody").oninput = function (e) {
+    if (e.target.id === "planExSearch") { st.q = e.target.value; paint(); }
+  };
+  $("#sheetBody").onclick = function (e) {
+    var pp = e.target.closest("[data-pickpart]");
+    if (pp) {
+      st.part = pp.getAttribute("data-pickpart");
+      paint();
+      var parts = document.querySelectorAll("#planExParts .tr-pickpart");
+      Array.prototype.forEach.call(parts, function (b) { b.classList.toggle("on", b === pp); });
+      return;
+    }
+    var row = e.target.closest("[data-pickadd]");
+    if (!row || row.disabled) return;
+    var rec = exRec(row.getAttribute("data-pickadd"));
+    if (!rec) return;
+    if (day.ex.some(function (x) { return x.libId === rec.i; })) { toast("这一天已经有这个动作了"); return; }
+    day.ex.push({
+      id: "l" + rec.i + "_" + Date.now().toString(36) + Math.floor(Math.random() * 1e3).toString(36),
+      n: rec.z || rec.n, mg: libRecMg(rec), s: 3, r: "8–12", c: "", b: "", rest: 90,
+      libId: rec.i, gifId: rec.i, gifFile: rec.g, gifName: rec.n
+    });
+    save("plan");
+    toast("已添加「" + (rec.z || rec.n) + "」");
+    render();
+    paint();
+  };
+}
+
+function startDayWorkout(dayId) {
+  var day = findDay(dayId); if (!day) return;
+  if (!day.ex.length) { toast("先给这一天添加动作"); return; }
+  var t = ds(), lg = D.logs[t];
+  if (lg) {
+    if (lg.dayId !== dayId) {
+      var hasData = Object.keys(lg.ex || {}).some(function (eid) {
+        return (lg.ex[eid] || []).some(function (s) { return s.d || s.w || s.r; });
+      });
+      if (hasData) { toast("今天已有训练记录，先在专注页结束当前训练"); return; }
+      lg.dayId = dayId; save("logs");
+    }
+  } else {
+    ensureLog(t, dayId); save("logs");
+  }
+  U.pickedDay = null;
+  U.planDay = dayId;
+  render();
+  Focus.enter(null, null, document.querySelector(".tr-start") || null);
+}
+
+/* 旧的「今日训练」页面保留为独立函数（不放到主导航里；
+   训练页现在由上面的计划 / 动作库两部分组成）。 */
+function viewTodayHTML() {
   var today = ds();
   var did = todayDayId(), day = findDay(did);
   if (did === "rest") return viewRest();
@@ -1447,6 +2101,27 @@ var calPopEl = null, calPopMask = null, calPopY = null;
 
 function calTrackEl() { return document.getElementById("calTrack"); }
 
+/* 日历卡片高度跟随「当前月」实际周数（4 / 5 / 6 行）。
+   三页轨道是 flex 并排的，默认高度会被最高的那页（6 行）撑开，
+   5 行的月份底部就会多出一整行空白。这里把 .cal 的高度显式设成当前页高度。 */
+function calPageBoxH(page) {
+  var track = page && page.parentNode;
+  var cal = track && track.parentNode;
+  if (!cal) return 0;
+  var cs = getComputedStyle(cal);
+  var pad = (parseFloat(cs.paddingTop) || 0) + (parseFloat(cs.paddingBottom) || 0);
+  return Math.ceil(page.offsetHeight + pad);
+}
+function calSyncHeight(animate) {
+  var track = calTrackEl();
+  if (!track) return;
+  var cal = track.parentNode, cur = track.children[1];
+  if (!cal || !cur) return;
+  var h = calPageBoxH(cur) + "px";
+  cal.style.transition = animate ? "height .36s cubic-bezier(.32,.72,0,1), background .3s ease" : "none";
+  cal.style.height = h;
+}
+
 /* 目标月份（含上下限）。越界返回 null。 */
 function calNextDate(dir) {
   var m = U.calMonth;
@@ -1465,6 +2140,12 @@ function calAnimateCommit(dir, next) {
   calBusy = true;
   track.style.transition = "transform .36s cubic-bezier(.32,.72,0,1)";
   track.style.transform = "translateX(" + (-(1 + dir) * 33.3333).toFixed(4) + "%)";
+  /* 卡片高度同步过渡到目标月份的行数，避免滑过去时底下留白或跳一下 */
+  var targetPage = track.children[1 + dir], calBox = track.parentNode;
+  if (targetPage && calBox) {
+    calBox.style.transition = "height .36s cubic-bezier(.32,.72,0,1), background .3s ease";
+    calBox.style.height = calPageBoxH(targetPage) + "px";
+  }
   clearTimeout(calBusyT);
   calBusyT = setTimeout(function () {
     calBusy = false;
@@ -1914,6 +2595,14 @@ function planLabel(d) {
   return map[d.id] || d.short || d.title;
 }
 function viewPlan() {
+  return viewPlanSplit();
+}
+
+/* 旧版「计划」总览页（保留代码，不再作为主导航渲染） */
+function viewPlanLegacy() {
+  if (!D.plan.days || !D.plan.days.length) {
+    return '<div class="empty"><div class="ic">📋</div><div class="t">计划是空的</div><div class="d">去「训练」页选择分化类型，或添加训练日</div></div>';
+  }
   var ids = D.plan.days.map(function (d) { return d.id; });
   if (!U.planDay || (U.planDay !== "rest" && ids.indexOf(U.planDay) < 0)) {
     var td = todayDayId();
@@ -2084,6 +2773,49 @@ document.addEventListener("touchend", function (e) {
   calAnimateCommit(dir, next);
 }, { passive: true });
 
+/* 训练页左右滑动：在「计划 / 动作库」之间切换。
+   纵向滑动照常滚页面；输入框里的横向操作（选字）不抢。 */
+var trainSwipe = null;
+document.addEventListener("touchstart", function (e) {
+  if (U.tab !== "plan" || Focus.on || e.touches.length !== 1) return;
+  if (!e.target.closest(".tr-pane") && !e.target.closest(".tr-seg")) return;
+  if (e.target.closest("input,textarea,select")) return;
+  trainSwipe = { x: e.touches[0].clientX, y: e.touches[0].clientY, horiz: false };
+}, { passive: true });
+document.addEventListener("touchmove", function (e) {
+  if (!trainSwipe) return;
+  var t = e.touches[0];
+  if (!t) { trainSwipe = null; return; }
+  var dx = t.clientX - trainSwipe.x, dy = t.clientY - trainSwipe.y;
+  if (!trainSwipe.horiz) {
+    if (Math.abs(dx) < 10 && Math.abs(dy) < 10) return;
+    if (Math.abs(dx) <= Math.abs(dy) * 1.25) { trainSwipe = null; return; }
+    trainSwipe.horiz = true;
+  }
+  if (e.cancelable) e.preventDefault();
+}, { passive: false });
+document.addEventListener("touchend", function (e) {
+  if (!trainSwipe) return;
+  var sw = trainSwipe;
+  trainSwipe = null;
+  if (!sw.horiz) return;
+  var t = e.changedTouches[0];
+  var dx = t.clientX - sw.x;
+  if (Math.abs(dx) < 48) return;
+  suppressClickUntil = Date.now() + 320;
+  var next = dx < 0 ? "lib" : "plan";
+  if (U.trainSeg !== next) switchTrainSeg(next, dx < 0 ? 1 : -1);
+}, { passive: true });
+
+/* 动作库搜索框：只更新右栏列表，不重绘整页（避免丢焦点） */
+document.addEventListener("input", function (e) {
+  if (e.target && e.target.id === "libSearch") {
+    U.libQ = e.target.value;
+    U.libLimit = 60;
+    paintLibList();
+  }
+});
+
 document.addEventListener("click", function (e) {
   if (Date.now() < suppressClickUntil) return;
   var t = e.target.closest("[data-act]");
@@ -2150,6 +2882,67 @@ document.addEventListener("click", function (e) {
     case "pickDay": pickDaySheet(); break;
     case "openArch": archivedSheet(); break;
     case "exInfo": exInfoSheet(ex); break;
+    case "trainSeg": switchTrainSeg(t.getAttribute("data-v")); break;
+    case "libPart": {
+      var lpv = t.getAttribute("data-v");
+      if (U.libPart === lpv) break;
+      U.libPart = lpv;
+      U.libLimit = 60;
+      Array.prototype.forEach.call(document.querySelectorAll(".tr-cat"), function (b) { b.classList.toggle("on", b === t); });
+      paintLibList();
+      break;
+    }
+    case "libMore":
+      U.libLimit = (U.libLimit || 60) + 60;
+      paintLibList();
+      break;
+    case "libInfo": {
+      var lrec = exRec(t.getAttribute("data-rec"));
+      if (lrec) libExInfoSheet(lrec);
+      break;
+    }
+    case "planSplit": choosePlanSplit(t.getAttribute("data-v")); break;
+    case "planSelDay":
+      if (U.planDay !== t.getAttribute("data-v")) { U.planDay = t.getAttribute("data-v"); render(); }
+      break;
+    case "planRenameDay": planDayNameSheet(t.getAttribute("data-v")); break;
+    case "planEditDays":
+      U.planEdit = true;
+      render();
+      break;
+    case "planEditCancel":
+      U.planEdit = false;
+      render();
+      break;
+    case "planEditSave": {
+      var inputs = document.querySelectorAll(".tr-day-input");
+      var vals = [], bad = false;
+      Array.prototype.forEach.call(inputs, function (inp) {
+        var v = inp.value.trim();
+        if (!v) bad = true;
+        vals.push({ id: inp.getAttribute("data-day"), v: v });
+      });
+      if (bad) { toast("训练日名称不能为空"); break; }
+      vals.forEach(function (x) {
+        var dd = findDay(x.id);
+        if (dd) { dd.title = x.v; dd.short = dayShort(x.v); }
+      });
+      U.planEdit = false;
+      save("plan");
+      render();
+      toast("已保存训练日名称");
+      break;
+    }
+    case "planAddDay": planAddDaySheet(); break;
+    case "planAddEx": planAddExSheet(t.getAttribute("data-day")); break;
+    case "planStart": startDayWorkout(t.getAttribute("data-day")); break;
+    case "planEnd": {
+      var lgE = D.logs[ds()];
+      Rest.stop();
+      if (lgE) { lgE.end = Date.now(); save("logs"); render(); toast("训练完成 🎉"); }
+      break;
+    }
+    case "editEx": exEditorSheet(t.getAttribute("data-ex"), null); break;
     case "bump": bumpWeight(ex, parseFloat(t.getAttribute("data-v"))); break;
     case "copyAll": copyAll(ex); break;
     case "fillDay": fillDayFromLast(); break;
@@ -2283,7 +3076,10 @@ function toggleSet(eid, si) {
     if (src) { s.w = src.w; s.r = src.r; s.rir = src.rir; }
   }
   save("logs"); render();
-  if (s.d) { Rest.start(ex.rest, ex.n); checkPR(eid, si); }
+  if (s.d) {
+    showSetFlash("第 " + (si + 1) + " 组完成 · " + (s.w || "—") + " × " + (s.r || "—"));
+    Rest.start(ex.rest, ex.n); checkPR(eid, si);
+  }
 }
 function curSet(eid) {
   var today = ds();
@@ -2363,23 +3159,473 @@ function copyPrev(eid) {
   toast("第 " + (c.si + 1) + " 组 → " + (tgt.w || "空") + " × " + (tgt.r || "—"));
 }
 
-/* 检查是否破纪录（和「历史最好」以及「今天前面几组」比） */
-function checkPR(eid, si) {
-  var today = ds(); var lg = D.logs[today]; if (!lg) return;
-  var sets = lg.ex[eid] || [];
-  var s = sets[si]; if (!s) return;
-  var w = num(s.w), r = parseInt(s.r, 10);
-  if (!(w > 0 && r > 0)) return;
-  var e1 = w * (1 + r / 30);
-  var prev = bestE1RM(eid, today);
-  sets.forEach(function (x, i) {
-    if (i === si || !x.d) return;
-    var xw = num(x.w), xr = parseInt(x.r, 10);
-    if (xw > 0 && xr > 0) prev = Math.max(prev, xw * (1 + xr / 30));
+/* ============================================================
+   10b. 个人纪录（PR）与渐进超负荷分析
+   ------------------------------------------------------------
+   数据来源全部复用 D.logs[日期].ex[动作id] = [{w,r,rir,d}]；
+   不按名称合并动作，不修改历史日志；PR 结果单独存 D.pr。
+   热身组：带 warm / warmup 标记的组不参与任何 PR 与分析。
+   ============================================================ */
+function isWarmupSet(s) { return !!(s && (s.warm === true || s.warmup === true || s.isWarmup === true)); }
+function formalSetsOf(sets, needLoad) {
+  return (sets || []).filter(function (s) {
+    if (!s || !s.d || isWarmupSet(s)) return false;
+    var r = parseInt(s.r, 10);
+    if (!(r > 0)) return false;
+    if (needLoad && !(num(s.w) > 0)) return false;
+    return true;
   });
-  if (e1 > prev && prev > 0) {
-    toast("🎉 " + findEx(eid).n + " 新纪录！估算 1RM " + fmt(e1, 1) + "kg", "pr");
-    vibrate([60, 40, 60]);
+}
+function e1rmOf(w, r) { return (w > 0 && r >= 1 && r <= 12) ? w * (1 + r / 30) : 0; }
+function aggregateFormal(sets) {
+  var maxWeight = 0, maxReps = 0, maxE1rm = 0, volume = 0, totalReps = 0;
+  (sets || []).forEach(function (s) {
+    var w = num(s.w), r = parseInt(s.r, 10);
+    if (!(r > 0)) return;
+    totalReps += r;
+    if (r > maxReps) maxReps = r;
+    if (w > 0) {
+      if (w > maxWeight) maxWeight = w;
+      volume += w * r;
+      var e = e1rmOf(w, r);
+      if (e > maxE1rm) maxE1rm = e;
+    }
+  });
+  return { maxWeight: maxWeight, maxReps: maxReps, maxE1rm: maxE1rm, volume: volume, totalReps: totalReps };
+}
+function prEnsure() {
+  if (!D.pr || typeof D.pr !== "object") D.pr = { seeded: false, recs: {}, log: [], goals: {}, fired: {} };
+  if (!D.pr.recs || typeof D.pr.recs !== "object") D.pr.recs = {};
+  if (!D.pr.log || !(D.pr.log instanceof Array)) D.pr.log = [];
+  if (!D.pr.goals || typeof D.pr.goals !== "object") D.pr.goals = {};
+  if (!D.pr.fired || typeof D.pr.fired !== "object") D.pr.fired = {};
+  return D.pr;
+}
+/* 老用户：从历史 D.logs 里补出每个动作的历史最好成绩（只读 logs，不改它） */
+function prSeedFromLogs() {
+  var pr = prEnsure();
+  if (pr.seeded) return;
+  Object.keys(D.logs || {}).sort().forEach(function (date) {
+    var lg = D.logs[date];
+    if (!lg || !lg.ex) return;
+    Object.keys(lg.ex).forEach(function (eid) {
+      var fs = formalSetsOf(lg.ex[eid], false);
+      if (!fs.length) return;
+      var a = aggregateFormal(fs);
+      var rec = pr.recs[eid] || {};
+      if (a.maxWeight > 0 && (!rec.weight || a.maxWeight > rec.weight.value)) rec.weight = { value: a.maxWeight, date: date };
+      if (a.maxReps > 0 && (!rec.reps || a.maxReps > rec.reps.value)) rec.reps = { value: a.maxReps, date: date };
+      if (a.maxE1rm > 0) {
+        var e1 = Math.round(a.maxE1rm * 10) / 10;
+        if (!rec.e1rm || e1 > rec.e1rm.value) rec.e1rm = { value: e1, date: date };
+      }
+      if (a.volume > 0 && (!rec.volume || a.volume > rec.volume.value)) rec.volume = { value: a.volume, date: date };
+      pr.recs[eid] = rec;
+    });
+  });
+  pr.seeded = true;
+  save("pr");
+}
+function prNoteGoal(date) {
+  var pr = prEnsure();
+  if (!pr.goals[date] && D.settings && D.settings.phase) {
+    pr.goals[date] = D.settings.phase;
+    save("pr");
+  }
+}
+function prTypeLabel(t) {
+  return { weight: "最大重量", reps: "最大次数", e1rm: "估算 1RM", volume: "单次训练总容量" }[t] || t;
+}
+function prValueText(type, v) {
+  if (type === "reps") return Math.round(v) + " 次";
+  if (type === "volume") return fmt(v, 0) + " KG";
+  return fmt(v, 1) + " KG";
+}
+function prShortNum(type, v) {
+  if (type === "reps") return String(Math.round(v));
+  if (type === "volume") return fmt(v, 0);
+  return fmt(v, 1);
+}
+function prUnitText(type) { return type === "reps" ? "次" : "KG"; }
+function prDeltaText(it) {
+  var d = it.value - it.prev;
+  if (it.type === "reps") return "比之前多了 " + fmt(d, 0) + " 次";
+  return "比之前提高了 " + fmt(d, it.type === "volume" ? 0 : 1) + " KG";
+}
+function prReduceMotion() {
+  return !!(window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches);
+}
+function prChime() {
+  if (!D.settings || D.settings.prSound !== true) return;
+  try {
+    audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)();
+    if (audioCtx.state === "suspended") audioCtx.resume();
+    var t = audioCtx.currentTime;
+    [659.25, 830.61, 987.77, 1318.51].forEach(function (freq, i) {
+      var o = audioCtx.createOscillator(), g = audioCtx.createGain();
+      o.type = "sine"; o.frequency.value = freq;
+      var off = t + i * 0.09;
+      g.gain.setValueAtTime(0, off);
+      g.gain.linearRampToValueAtTime(0.16, off + 0.02);
+      g.gain.exponentialRampToValueAtTime(0.001, off + 0.42);
+      o.connect(g); g.connect(audioCtx.destination);
+      o.start(off); o.stop(off + 0.45);
+    });
+  } catch (e) {}
+}
+function prVibrateNow() {
+  if (!D.settings || D.settings.prVibrate === false) return;
+  try { if (navigator.vibrate) navigator.vibrate([60, 40, 60, 40, 100]); } catch (e) {}
+}
+var prCelebEl = null, prQueue = [], prReadyT = null;
+function closePRCelebration() {
+  if (!prCelebEl) return;
+  var el = prCelebEl;
+  prCelebEl = null;
+  clearTimeout(prReadyT);
+  el.classList.add("pr-out");
+  setTimeout(function () { try { el.remove(); } catch (e) {} }, 260);
+  if (prQueue.length) {
+    var next = prQueue.shift();
+    setTimeout(function () { showPRCelebration(next); }, 300);
+  }
+}
+function showPRCelebration(events) {
+  if (!events || !events.length) return;
+  if (prCelebEl) { prQueue.push(events); return; }
+  var order = { weight: 0, e1rm: 1, reps: 2, volume: 3 };
+  events.sort(function (a, b) { return (order[a.type] == null ? 9 : order[a.type]) - (order[b.type] == null ? 9 : order[b.type]); });
+  var p = events[0], extra = events.slice(1);
+  var important = p.type === "weight" || p.type === "e1rm";   /* 金色只给重量 / 1RM 这类重要纪录 */
+  var anim = (D.settings ? D.settings.prAnim !== false : true) && !prReduceMotion();
+  var parts = "";
+  for (var i = 0; i < 14; i++) {
+    var ang = (i / 14) * Math.PI * 2;
+    var rad = 105 + ((i * 37) % 55);
+    var tx = Math.round(Math.cos(ang) * rad), ty = Math.round(Math.sin(ang) * rad * 0.72);
+    parts += '<i style="--tx:' + tx + 'px;--ty:' + ty + 'px;--d:' + ((i % 5) * 0.07).toFixed(2) + 's"></i>';
+  }
+  var h = '<div class="pr-celeb" id="prCeleb"><div class="pr-mask"></div>' +
+    '<div class="pr-card' + (important ? " gold" : "") + (anim ? "" : " pr-static") + '" data-pr-type="' + esc(p.type) + '">' +
+      '<div class="pr-parts">' + parts + '</div>' +
+      '<div class="pr-trophy"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 4h10v5a5 5 0 0 1-10 0V4z"/><path d="M7 6H4v1a3 3 0 0 0 3 3M17 6h3v1a3 3 0 0 1-3 3"/><path d="M12 14v4M8.5 20h7M10 18h4"/></svg></div>' +
+      '<div class="pr-kicker">NEW PERSONAL RECORD</div>' +
+      '<div class="pr-ex">' + esc(p.name) + '</div>' +
+      '<div class="pr-big"><span class="pr-num">' + esc(prShortNum(p.type, p.value)) + '</span><span class="pr-unit">' + esc(prUnitText(p.type)) + '</span></div>' +
+      '<div class="pr-type"><i></i>' + esc(prTypeLabel(p.type)) + '</div>' +
+      '<div class="pr-compare">' +
+        '<div><small>历史纪录</small><b>' + esc(prValueText(p.type, p.prev)) + '</b></div>' +
+        '<span class="pr-arrow">→</span>' +
+        '<div><small>本次纪录</small><b>' + esc(prValueText(p.type, p.value)) + '</b></div>' +
+      '</div>' +
+      '<div class="pr-delta">' + esc(prDeltaText(p)) + '</div>' +
+      (extra.length ? '<div class="pr-extra">' + extra.map(function (x) {
+        return '<div><span>' + esc(prTypeLabel(x.type)) + '</span><b>' + esc(prValueText(x.type, x.prev)) + ' → ' + esc(prValueText(x.type, x.value)) + '</b></div>';
+      }).join("") + '</div>' : '') +
+      '<button class="pr-btn" type="button" disabled>继续训练</button>' +
+    '</div></div>';
+  var box = document.createElement("div");
+  box.innerHTML = h;
+  var el = box.firstChild;
+  document.body.appendChild(el);
+  prCelebEl = el;
+  var btn = el.querySelector(".pr-btn");
+  if (btn) {
+    btn.onclick = function () { closePRCelebration(); };
+    if (anim) prReadyT = setTimeout(function () { if (btn) btn.disabled = false; }, 1050);
+    else btn.disabled = false;
+  }
+  prChime();
+  prVibrateNow();
+}
+
+/* 检查是否破纪录：先保存训练数据（调用方已保存，这里再确保一次），再更新 PR */
+function checkPR(eid, si) {
+  try {
+    if (!eid) return;
+    var today = ds();
+    var lg = D.logs[today];
+    if (!lg || !lg.ex) return;
+    var sets = lg.ex[eid] || [];
+    var s = sets[si];
+    if (!s || !s.d || isWarmupSet(s)) return;
+    var w = num(s.w), r = parseInt(s.r, 10);
+    if (!(r > 0)) return;
+    save("logs");                      /* 先保存训练数据，再更新 PR */
+    prSeedFromLogs();
+    var pr = prEnsure();
+    prNoteGoal(today);
+    var ex = findEx(eid);
+    var name = ex ? ex.n : eid;
+    var rec = pr.recs[eid] || {};
+    /* 今天之前的历史最好成绩（按动作唯一 id，不合并同名动作） */
+    var hist = { weight: 0, reps: 0, e1rm: 0, volume: 0 };
+    Object.keys(D.logs || {}).forEach(function (d) {
+      if (d >= today) return;
+      var l = D.logs[d];
+      if (!l || !l.ex || !l.ex[eid]) return;
+      var a = aggregateFormal(formalSetsOf(l.ex[eid], false));
+      if (a.maxWeight > hist.weight) hist.weight = a.maxWeight;
+      if (a.maxReps > hist.reps) hist.reps = a.maxReps;
+      if (a.maxE1rm > hist.e1rm) hist.e1rm = a.maxE1rm;
+      if (a.volume > hist.volume) hist.volume = a.volume;
+    });
+    var others = [];
+    sets.forEach(function (x, i) { if (i !== si && x && x.d && !isWarmupSet(x)) others.push(x); });
+    var ao = aggregateFormal(others);
+    var events = [];
+    var firedKey = today + "|" + eid + "|" + si;
+    var fired = pr.fired[firedKey] || {};
+    function addEvent(type, value, prev) {
+      var rounded = type === "reps" ? Math.round(value) : Math.round(value * 10) / 10;
+      var prevR = type === "reps" ? Math.round(prev) : Math.round(prev * 10) / 10;
+      var stored = rec[type];
+      if (!stored || rounded > stored.value) rec[type] = { value: rounded, date: today };
+      if (!(hist[type] > 0)) return;                 /* 第一次记录只当基准，不弹庆祝 */
+      if (!(prevR > 0 && rounded > prevR + (type === "reps" ? 0.0001 : 0.0001))) return;
+      /* 同一组数据（撤销后再完成 / 重复触发）不重复庆祝 */
+      if (fired[type] != null && Math.abs(fired[type] - rounded) < 0.0001) return;
+      if (type === "volume") {
+        var existing = null;
+        pr.log.forEach(function (x) { if (x.eid === eid && x.type === "volume" && x.date === today) existing = x; });
+        if (existing) { existing.value = rounded; existing.prev = prevR; return; }  /* 同一场训练不重复弹 */
+      }
+      fired[type] = rounded;
+      var prevBetter = prevR;
+      events.push({ eid: eid, name: name, type: type, value: rounded, prev: prevBetter });
+      pr.log.unshift({ eid: eid, name: name, type: type, value: rounded, prev: prevBetter, date: today, at: Date.now() });
+    }
+    if (w > 0) addEvent("weight", w, Math.max(hist.weight, ao.maxWeight));
+    addEvent("reps", r, Math.max(hist.reps, ao.maxReps));
+    var e1 = e1rmOf(w, r);
+    if (e1 > 0) addEvent("e1rm", e1, Math.max(hist.e1rm, ao.maxE1rm));
+    if (w > 0) {
+      var todayVol = 0;
+      sets.forEach(function (x) {
+        if (!x || !x.d || isWarmupSet(x)) return;
+        var xw = num(x.w), xr = parseInt(x.r, 10);
+        if (xw > 0 && xr > 0) todayVol += xw * xr;
+      });
+      addEvent("volume", todayVol, hist.volume);
+    }
+    pr.recs[eid] = rec;
+    if (Object.keys(fired).length) pr.fired[firedKey] = fired;
+    var firedKeys = Object.keys(pr.fired);
+    if (firedKeys.length > 800) {
+      firedKeys.slice(0, firedKeys.length - 800).forEach(function (k) { delete pr.fired[k]; });
+    }
+    if (pr.log.length > 300) pr.log.length = 300;
+    save("pr");
+    if (events.length) showPRCelebration(events);
+  } catch (err) {
+    /* 分析失败不影响正常训练记录 */
+    try { console.warn("PR check failed", err); } catch (e) {}
+  }
+}
+
+/* ---------- 动作详情页：个人纪录历史 ---------- */
+function prHistoryHTML(eid) {
+  try {
+    prSeedFromLogs();
+    var pr = prEnsure();
+    var rec = pr.recs[eid] || {};
+    var rows = [];
+    [["weight", "最大重量", function (v) { return fmt(v, 1) + " kg"; }],
+     ["reps", "最大次数", function (v) { return Math.round(v) + " 次"; }],
+     ["e1rm", "估算 1RM", function (v) { return fmt(v, 1) + " kg"; }],
+     ["volume", "单次训练总容量", function (v) { return fmt(v, 0) + " kg"; }]].forEach(function (x) {
+      var r = rec[x[0]];
+      if (r && r.value > 0) rows.push({ label: x[1], val: x[2](r.value), date: r.date || "" });
+    });
+    if (!rows.length) return "";
+    var h = '<div class="sec" style="margin-top:16px"><div class="sec-t">个人纪录</div><div class="card pr-hist-card">';
+    rows.forEach(function (r) {
+      h += '<div class="row"><div class="rl"><div class="rt" style="font-size:15px">' + r.label + '</div>' +
+        '<div class="rs">' + esc(r.date) + '</div></div>' +
+        '<div class="rv" style="font-size:16px;font-weight:700">' + esc(r.val) + '</div></div>';
+    });
+    var logs = pr.log.filter(function (x) { return x.eid === eid; }).slice(0, 12);
+    if (logs.length) {
+      h += '<div class="pr-hist-sub">纪录历史</div>';
+      logs.forEach(function (x) {
+        h += '<div class="pr-hist-row"><span class="pr-hist-d">' + esc(x.date || "") + '</span>' +
+          '<span class="pr-hist-t">' + esc(prTypeLabel(x.type)) + '</span>' +
+          '<span class="pr-hist-v">' + esc(prValueText(x.type, x.value)) + '</span>' +
+          '<span class="pr-hist-p">原 ' + esc(prValueText(x.type, x.prev)) + '</span></div>';
+      });
+    }
+    h += '</div></div>';
+    return h;
+  } catch (e) { return ""; }
+}
+
+/* ---------- 渐进超负荷：训练结束总结页的分析 ---------- */
+function parseRepRange(rangeStr) {
+  var s = String(rangeStr == null ? "" : rangeStr).replace(/\s+/g, "");
+  var m = s.match(/(\d+)[–\-—~至](\d+)/);
+  if (m) return { min: +m[1], max: +m[2] };
+  m = s.match(/(\d+)/);
+  if (m) return { min: +m[1], max: +m[1] };
+  return null;
+}
+function fmtKg(v) { return fmt(v, Math.abs(v - Math.round(v)) > 0.001 ? 1 : 0); }
+function summarizeSetsText(sets) {
+  if (!sets.length) return "—";
+  var ws = sets.map(function (s) { return num(s.w); });
+  var rs = sets.map(function (s) { return parseInt(s.r, 10) || 0; });
+  var sameW = ws.every(function (w) { return Math.abs(w - ws[0]) < 0.001; });
+  if (sameW && ws[0] > 0) return fmtKg(ws[0]) + " kg × " + rs.join("/") + " · " + sets.length + " 组";
+  var maxW = Math.max.apply(null, ws);
+  return rs.join("/") + " 次 · " + sets.length + " 组" + (maxW > 0 ? " · 最高 " + fmtKg(maxW) + " kg" : "");
+}
+function bestRirValue(sets, weight, reps) {
+  var best = null;
+  sets.forEach(function (s) {
+    if (Math.abs(num(s.w) - weight) > 0.001) return;
+    if ((parseInt(s.r, 10) || 0) !== reps) return;
+    if (s.rir === "" || s.rir == null) return;
+    var v = parseFloat(s.rir);
+    if (isNaN(v)) return;
+    if (best == null || v > best) best = v;
+  });
+  return best;
+}
+function prevExerciseSession(eid, beforeDate) {
+  var ks = Object.keys(D.logs || {}).filter(function (d) { return d < beforeDate; }).sort();
+  for (var i = ks.length - 1; i >= 0; i--) {
+    var lg = D.logs[ks[i]];
+    if (!lg || !lg.ex || !lg.ex[eid]) continue;
+    var fs = formalSetsOf(lg.ex[eid], false);
+    if (fs.length) return { date: ks[i], sets: fs, lg: lg };
+  }
+  return null;
+}
+function analyzeExercise(ex, lg, day, curSets, prev) {
+  var curA = aggregateFormal(curSets);
+  var curBest = null;
+  curSets.forEach(function (s) {
+    var w = num(s.w), r = parseInt(s.r, 10) || 0;
+    var score = w * 1000 + r;
+    if (!curBest || score > curBest.score) curBest = { w: w, r: r, score: score, s: s };
+  });
+  var res = {
+    eid: ex.id, name: ex.n,
+    curLine: summarizeSetsText(curSets) + " · 容量 " + fmt(curA.volume, 0) + " kg",
+    prevLine: "", prevDate: "", status: "insufficient", statusLabel: "数据不足",
+    advice: "训练数据不足，继续记录后将为你分析。", reason: ""
+  };
+  if (!prev || !prev.sets || !prev.sets.length) return res;
+  var prevSets = prev.sets;
+  var prevA = aggregateFormal(prevSets);
+  var prevBest = null;
+  prevSets.forEach(function (s) {
+    var w = num(s.w), r = parseInt(s.r, 10) || 0;
+    var score = w * 1000 + r;
+    if (!prevBest || score > prevBest.score) prevBest = { w: w, r: r, score: score, s: s };
+  });
+  res.prevDate = prev.date;
+  res.prevLine = summarizeSetsText(prevSets) + " · 容量 " + fmt(prevA.volume, 0) + " kg";
+  /* 组数 / 动作顺序 / 训练目标变化时谨慎，不做进步判断 */
+  var changed = [];
+  if (curSets.length !== prevSets.length) changed.push("组数");
+  var day2 = prev.lg && prev.lg.dayId ? findDay(prev.lg.dayId) : null;
+  if (day && day2) {
+    var ci = day.ex.map(function (x) { return x.id; }).indexOf(ex.id);
+    var pi = day2.ex.map(function (x) { return x.id; }).indexOf(ex.id);
+    if (ci >= 0 && pi >= 0 && ci !== pi) changed.push("动作顺序");
+  }
+  var pr = prEnsure();
+  var curGoal = D.settings ? D.settings.phase : "";
+  var prevGoal = pr.goals ? pr.goals[prev.date] : null;
+  if (prevGoal && curGoal && prevGoal !== curGoal) changed.push("训练目标");
+  if (changed.length) {
+    res.status = "conditions";
+    res.statusLabel = "条件不同";
+    res.reason = changed.join("、");
+    res.advice = "本次" + res.reason + "与上次不同，暂不作进步判断，也不建议加重量；条件一致后再对比。";
+    return res;
+  }
+  var EPS = 0.001;
+  var curRir = curBest ? bestRirValue(curSets, curBest.w, curBest.r) : null;
+  var prevRir = prevBest ? bestRirValue(prevSets, prevBest.w, prevBest.r) : null;
+  if (curBest.w > prevBest.w + EPS) {
+    res.status = "up"; res.statusLabel = "提升"; res.reason = "重量增加";
+  } else if (Math.abs(curBest.w - prevBest.w) <= EPS) {
+    if (curBest.r > prevBest.r) {
+      res.status = "up"; res.statusLabel = "提升"; res.reason = "同重量次数增加";
+    } else if (curBest.r === prevBest.r) {
+      if (curRir != null && prevRir != null && curRir > prevRir + EPS) {
+        res.status = "up"; res.statusLabel = "提升"; res.reason = "RIR 改善";
+      } else if (curRir != null && prevRir != null && curRir < prevRir - EPS) {
+        res.status = "attention"; res.statusLabel = "需关注"; res.reason = "同重量同次数下 RIR 变差";
+      } else {
+        res.status = "stable"; res.statusLabel = "稳定"; res.reason = "表现持平";
+      }
+    } else {
+      res.status = "attention"; res.statusLabel = "需关注"; res.reason = "同重量次数减少";
+    }
+  } else {
+    if (curA.maxE1rm > 0 && prevA.maxE1rm > 0 && curA.maxE1rm < prevA.maxE1rm - EPS) {
+      res.status = "attention"; res.statusLabel = "需关注"; res.reason = "重量与估算 1RM 下降";
+    } else if (curBest.r > prevBest.r) {
+      res.status = "stable"; res.statusLabel = "稳定"; res.reason = "重量降低但次数增加";
+    } else {
+      res.status = "attention"; res.statusLabel = "需关注"; res.reason = "重量下降";
+    }
+  }
+  var range = parseRepRange(ex.r);
+  var reachedMax = !!(range && curSets.every(function (s) { return (parseInt(s.r, 10) || 0) >= range.max; }));
+  var phase = curGoal || "cut";
+  var maxW = curA.maxWeight || curBest.w;
+  var inc = maxW >= 20 ? 2.5 : (maxW > 0 ? 1 : 2.5);
+  if (res.status === "up") {
+    if (reachedMax && maxW > 0) {
+      var nextW = Math.round((maxW + inc) * 10) / 10;
+      if (phase === "cut") {
+        res.advice = "本次训练表现有所提升！已达到目标次数上限（" + range.max + " 次）。减脂期以保持状态为先，状态好时再考虑小幅加 " + fmtKg(inc) + " kg（约 " + fmtKg(nextW) + " kg）。";
+      } else {
+        res.advice = "本次训练表现有所提升！已达到目标次数上限（" + range.max + " 次），下次可以尝试 " + fmtKg(nextW) + " kg（+" + fmtKg(inc) + " kg），前提是动作标准、每组都完成目标次数。";
+      }
+    } else if (range) {
+      res.advice = "本次训练表现有所提升！继续巩固当前重量，所有组都达到 " + range.max + " 次后，再考虑下次小幅增加重量。";
+    } else {
+      res.advice = "本次训练表现有所提升！继续巩固当前重量，动作稳定后再考虑小幅增加重量。";
+    }
+  } else if (res.status === "stable") {
+    res.advice = "本次训练表现保持稳定，可以继续巩固当前重量。";
+  } else {
+    res.advice = "本次训练表现有所下降，建议关注休息、疲劳和动作质量，不要急于增加重量。单次波动很正常，不代表退步。";
+  }
+  return res;
+}
+function analysisHTML(lg, day) {
+  try {
+    if (!lg || !day || !day.ex || !day.ex.length) return "";
+    prEnsure();
+    prNoteGoal(ds());
+    var items = [];
+    day.ex.forEach(function (ex) {
+      var curSets = formalSetsOf((lg.ex || {})[ex.id] || [], false);
+      if (!curSets.length) return;
+      var prev = prevExerciseSession(ex.id, ds());
+      items.push(analyzeExercise(ex, lg, day, curSets, prev));
+    });
+    if (!items.length) return "";
+    var h = '<div class="done-analysis">' +
+      '<div class="da-head"><b>本次训练表现</b><span>对比上次同动作的有效训练</span></div>';
+    items.forEach(function (it) {
+      h += '<div class="da-item ' + it.status + '">' +
+        '<div class="da-top"><b>' + esc(it.name) + '</b><span class="da-pill">' + esc(it.statusLabel) + '</span></div>' +
+        '<div class="da-line"><span>本次</span>' + esc(it.curLine) + '</div>' +
+        (it.prevLine ? '<div class="da-line dim"><span>上次' + (it.prevDate ? " · " + it.prevDate.slice(5).replace("-", "/") : "") + '</span>' + esc(it.prevLine) + '</div>' : '') +
+        '<div class="da-advice">' + esc(it.advice) + '</div>' +
+        '</div>';
+    });
+    h += '</div>';
+    return h;
+  } catch (e) {
+    try { console.warn("analysis failed", e); } catch (x) {}
+    return "";
   }
 }
 
@@ -2454,6 +3700,7 @@ var Focus = (function () {
     S.warned = false;
     render();
     startRestTick();
+    LiveAct.start(S.restTotal, c.ex.n, "第 " + arr.length + " 组完成");
     toast("已跳过「" + c.ex.n + "」");
   }
   function mmss(sec) {
@@ -2537,11 +3784,12 @@ var Focus = (function () {
   function top(meta) {
     return '<div class="focus-top">' +
       '<div class="focus-brand">' +
-        '<span class="focus-logo"><svg viewBox="0 0 628 659" aria-hidden="true"><use href="#ahMark" xlink:href="#ahMark"></use></svg></span>' +
+        '<span class="focus-logo"><svg viewBox="0 0 451 464" aria-hidden="true"><use href="#ahMark" xlink:href="#ahMark"></use></svg></span>' +
         '<span class="focus-meta">' + meta + '</span>' +
       '</div>' +
       '<button class="focus-exit" data-act="focusExit"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M15 6l-6 6 6 6"/></svg>退出</button>' +
-    '</div>';
+    '</div>' +
+    '<div id="focusMusicBar" class="focus-music-bar"></div>';
   }
   function undoBar() {
     if (!S.undo) return "";
@@ -2679,16 +3927,19 @@ var Focus = (function () {
     var ns = lg ? sessionSets(lg) : 0;
     var total = d ? totalSets(d) : 0;
     var mins = (lg && lg.start) ? Math.max(1, Math.round((Date.now() - lg.start) / 60000)) : 0;
+    var analysis = "";
+    try { analysis = analysisHTML(lg, d); } catch (e) { analysis = ""; }
     return top('<b>训练完成</b>') +
       '<div class="focus-done">' +
         '<div class="done-mark">✓</div>' +
         '<h2>今天的训练完成</h2>' +
         '<p>' + (d ? esc(d.title) : "") + ' · ' + (ns || total) + ' 组 · 总容量 ' + fmt(vol, 0) + ' kg</p>' +
         '<div class="done-stats">' +
-          '<div><b>' + (ns || total) + '</b><span>完成组</span></div>' +
-          '<div><b>' + fmt(vol, 0) + '</b><span>总容量 kg</span></div>' +
-          '<div><b>' + mins + '</b><span>分钟</span></div>' +
+          '<div><b data-count="' + (ns || total) + '">' + (ns || total) + '</b><span>完成组</span></div>' +
+          '<div><b data-count="' + Math.round(vol) + '">' + fmt(vol, 0) + '</b><span>总容量 kg</span></div>' +
+          '<div><b data-count="' + mins + '">' + mins + '</b><span>分钟</span></div>' +
         '</div>' +
+        analysis +
         '<button class="focus-main" data-act="focusEnd">' + (lg && lg.end ? "已结束 · 回到训练页" : "结束今天的训练") + '</button>' +
         '<button class="done-secondary" data-act="focusClose">回到训练页</button>' +
       '</div>';
@@ -2705,6 +3956,8 @@ var Focus = (function () {
       : focusHTML();
     root().innerHTML = html;
     root().hidden = false;
+    if (window.__ahMusicPaint) window.__ahMusicPaint();
+    if (S.mode === "done") runCountUps(root());
   }
   /* 换动作面板：列出今天还没做完的动作，点一个就切过去 */
   function pickHTML() {
@@ -2751,7 +4004,7 @@ var Focus = (function () {
     var left = Math.max(0, Math.ceil((S.restEnd - Date.now()) / 1000));
     var txt = mmss(left);
     var t = document.getElementById("frTime");
-    if (t) t.textContent = txt;
+    if (t) { t.textContent = txt; t.classList.toggle("ending", left > 0 && left <= 10); }
     var ring = document.getElementById("frRing");
     if (ring) {
       var C = 2 * Math.PI * 88;
@@ -2775,6 +4028,7 @@ var Focus = (function () {
   }
   function finishRest() {
     stopRest();
+    LiveAct.stop();
     beep(); vibrate([120, 60, 120]);
     speak("休息结束，准备下一组");
     toast("休息结束，下一组！");
@@ -2808,6 +4062,7 @@ var Focus = (function () {
     else if (D.logs[today()].end) { D.logs[today()].end = null; save("logs"); }
     Rest.stop();
     stopRest();
+    LiveAct.stop();
     S.on = true; S.mode = "focus"; S.eid = eid || null; S.si = (si == null ? null : si);
     S.restEnd = 0; S.restTotal = 0;
     S.undo = null; S.lastDone = null; S.exitArmed = false; S.warned = false;
@@ -2845,6 +4100,7 @@ var Focus = (function () {
 
   function close(skipRender) {
     stopRest();
+    LiveAct.stop();
     clearInterval(S.clock); S.clock = null;
     clearTimeout(S.exitT); clearTimeout(S.undoT);
     S.on = false; S.mode = "focus"; S.eid = null; S.si = null;
@@ -2898,6 +4154,8 @@ var Focus = (function () {
     else c.s.r = v ? String(Math.round(v)) : "";
     save("logs");
     render();
+    var vals = document.querySelectorAll(".focus-value");
+    pulseEl(vals[field === "w" ? 0 : 1]);
   }
 
   function complete() {
@@ -2909,6 +4167,7 @@ var Focus = (function () {
     s.d = true;
     save("logs");
     checkPR(c.eid, c.si);
+    showSetFlash("第 " + (c.si + 1) + " 组完成 · " + (s.w || "—") + " × " + (s.r || "—"));
     beep(); vibrate([50, 30, 50, 30, 80]);
     S.undo = { eid: c.eid, si: c.si, label: (s.w || s.r) ? setTxt(s) : "本组" };
     clearTimeout(S.undoT);
@@ -2931,6 +4190,7 @@ var Focus = (function () {
     S.warned = false;
     render();
     startRestTick();
+    LiveAct.start(S.restTotal, c.ex.n, "第 " + (c.si + 1) + " 组完成");
   }
 
   function undo() {
@@ -2959,10 +4219,14 @@ var Focus = (function () {
     S.restTotal += sec;
     S.warned = false;
     paintRest();
+    var ld = S.lastDone;
+    var le = ld ? findEx(ld.eid) : null;
+    LiveAct.update(S.restTotal, S.restEnd, le ? le.n : "组间休息", ld ? ("第 " + (ld.si + 1) + " 组完成") : "");
   }
   function skipRest() {
     if (!S.restTick) return;
     stopRest();
+    LiveAct.stop();
     var next = S.lastDone ? nextFrom(S.lastDone.eid, S.lastDone.si) : null;
     S.lastDone = null;
     if (!next) { S.mode = "done"; render(); return; }
@@ -4302,16 +5566,23 @@ function openExPicker(eid, exObj, saved, onConfirm) {
   }, 40);
 }
 
-function exInfoSheet(eid, exObj) {
+function exInfoSheet(eid, exObj, opts) {
   var ex = exObj || findEx(eid); if (!ex) return;
+  var libMode = !!(opts && opts.library);
   var last = lastRecord(eid, ds());
   var best = bestE1RM(eid, ds());
   var h = "";
   h += '<div class="card"><div class="card-pad">';
   h += '<div style="font-size:22px;font-weight:700;letter-spacing:-.5px">' + esc(ex.n) + "</div>";
-  h += '<div style="font-size:14px;color:var(--tx2);margin-top:4px">' + esc(ex.mg) + " · " + ex.s + "×" + esc(ex.r) + " · 休息 " + ex.rest + " 秒</div>";
-  if (ex.c) h += '<div style="font-size:15px;color:var(--tx2);margin-top:12px;line-height:1.5">' + rich(ex.c) + "</div>";
-  if (ex.b) h += '<div style="font-size:13px;color:var(--tx2);margin-top:8px">呼吸：' + esc(ex.b) + "</div>";
+  if (libMode && opts.rec) {
+    var lr = opts.rec;
+    h += '<div style="font-size:14px;color:var(--tx2);margin-top:4px">' + esc(ex.mg) + " · " +
+      esc(EX_TARGET_ZH[lr.t] || lr.t || "") + " · " + esc(EX_EQ_ZH[lr.e] || lr.e || "") + "</div>";
+  } else {
+    h += '<div style="font-size:14px;color:var(--tx2);margin-top:4px">' + esc(ex.mg) + " · " + ex.s + "×" + esc(ex.r) + " · 休息 " + ex.rest + " 秒</div>";
+    if (ex.c) h += '<div style="font-size:15px;color:var(--tx2);margin-top:12px;line-height:1.5">' + rich(ex.c) + "</div>";
+    if (ex.b) h += '<div style="font-size:13px;color:var(--tx2);margin-top:8px">呼吸：' + esc(ex.b) + "</div>";
+  }
   h += "</div></div>";
 
   /* A：动作演示（完全匹配的默认动作 + 自己选的演示） */
@@ -4327,10 +5598,10 @@ function exInfoSheet(eid, exObj) {
       '</div>' +
       '<span class="ex-demo-badge">3D 动画演示</span><span class="ex-demo-loop">循环</span>' +
       '<div class="ex-demo-cap"><span>红色 = 本次主要发力肌群</span><span>© Gym visual</span></div></div>';
-    if (isCustom || manualGif) {
+    if (!libMode && (isCustom || manualGif)) {
       h += '<div class="ex-demo-tools"><button data-gifchange="1">更换演示</button><button data-gifremove="1">移除</button></div>';
     }
-  } else if (isCustom) {
+  } else if (isCustom && !libMode) {
     var sugg = exSuggest(ex.n, 3);
     h += '<div class="sec" style="margin-top:16px"><div class="ex-suggest">' +
       '<div class="ex-suggest-h">给这个动作找个演示</div>' +
@@ -4346,7 +5617,7 @@ function exInfoSheet(eid, exObj) {
       '<button class="btn sec sm" data-pickopen="' + eid + '" style="margin-top:10px">从动作库选择演示</button>' +
       '<div class="ex-suggest-note">只选完全对应的动作；选中的 GIF 会缓存在本机，不选也能用下面的部位图。</div>' +
       '</div></div>';
-  } else {
+  } else if (!libMode) {
     h += '<div class="note" style="margin-top:14px">数据集里没有完全对应的演示；需要的话可以手动选一个，先看预览、确认后才加上。</div>' +
       '<div class="pad" style="margin-top:10px"><button class="btn sec sm" data-pickopen="' + eid + '">添加演示动作</button></div>';
   }
@@ -4409,7 +5680,7 @@ function exInfoSheet(eid, exObj) {
     h += '<div class="note" style="margin-top:14px">这个动作才记了 1 次，再练几次就能看到曲线。</div>';
   }
 
-  if (best > 0) h += '<div class="sec" style="margin-top:16px"><div class="sec-t">个人纪录</div><div class="card"><div class="card-pad" style="display:flex;align-items:center"><div style="flex:1;font-size:15px">估算 1RM（Epley）</div><div style="font-size:22px;font-weight:700;color:var(--blue)">' + fmt(best, 1) + " kg</div></div></div></div>";
+  h += prHistoryHTML(eid);
 
   var allSets = [];
   Object.keys(D.logs).sort().reverse().forEach(function (d) {
@@ -4428,7 +5699,7 @@ function exInfoSheet(eid, exObj) {
   }
   openSheet("动作详情", h, null, "关闭");
   if (gifInfo && gifInfo.remote) loadRemoteGif(gifInfo.id, gifInfo.file);
-  if (isCustom || manualGif || !gifInfo) {
+  if (!libMode && (isCustom || manualGif || !gifInfo)) {
     $("#sheetBody").onclick = function (e) {
       var u = e.target.closest("[data-usesug]");
       if (u) {
@@ -4728,6 +5999,7 @@ function weightSheet() {
     v = Math.round(v * 10) / 10;
     D.weight[t] = v;
     save("weight");
+    syncProfileWeight(v);
     toast("已记录 " + fmt(v, 1) + " kg");
     closeSheet();
   }
@@ -5461,13 +6733,17 @@ function delLog(date) {
   delete D.logs[date]; save("logs"); render();
 }
 
-function settingsSheet(fromDiet) {
+function settingsSheet(fromDiet, only) {
+  /* only = "theme" | "feedback" | "records" 时只显示对应那一组（「我的 → 偏好」用），
+     不传或为空时显示完整设置页（饮食页 / 旧入口用）。 */
+  only = only || "";
+  var full = !only;
   var s = D.settings;
   var tdeeToday = tdeeForDate(ds());
   var h = "";
   /* 目标单独一层：这里只留一行入口，点进去再改参数。
      只有从饮食页进来的设置才显示这一行，其他页面不显示。 */
-  if (fromDiet) {
+  if (fromDiet && full) {
     h += '<div class="sec"><div class="sec-t">目标</div><div class="card">';
     h += '<div class="row" data-act="openGoals">' +
       '<span class="row-ic goal-ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">' +
@@ -5481,47 +6757,70 @@ function settingsSheet(fromDiet) {
   }
 
   var mode = getThemeMode();
-  h += '<div class="sec"><div class="sec-t">外观</div><div class="card">';
-  [["light", "浅色", "白底，白天 / 光线充足时"], ["dark", "深色", "黑底，夜间 / 健身房杂光下"], ["auto", "跟随系统", "系统切换深色时自动跟着变"]].forEach(function (o) {
-    h += '<div class="row theme-opt ' + (mode === o[0] ? "sel" : "") + '" data-act="theme" data-v="' + o[0] + '">' +
-      '<div class="rl"><div class="rt">' + o[1] + '</div><div class="rs">' + o[2] + '</div></div>' +
-      '<span class="tick">✓</span></div>';
-  });
-  h += "</div></div>";
+  if (full || only === "theme") {
+    h += '<div class="sec"><div class="sec-t">外观</div><div class="card">';
+    [["light", "浅色", "白底，白天 / 光线充足时"], ["dark", "深色", "黑底，夜间 / 健身房杂光下"], ["auto", "跟随系统", "系统切换深色时自动跟着变"]].forEach(function (o) {
+      h += '<div class="row theme-opt ' + (mode === o[0] ? "sel" : "") + '" data-act="theme" data-v="' + o[0] + '">' +
+        '<div class="rl"><div class="rt">' + o[1] + '</div><div class="rs">' + o[2] + '</div></div>' +
+        '<span class="tick">✓</span></div>';
+    });
+    h += "</div></div>";
+  }
   /* 账号：只有配了后端地址、登录功能启用时才有这一块 */
-  if (window.AuthUI) h += AuthUI.accountRows();
+  if (full && window.AuthUI) h += AuthUI.accountRows();
 
-  h += '<div class="sec"><div class="sec-t">训练反馈</div><div class="card">';
-  [
-    ["haptic", "触觉反馈", "完成本组时震动"],
-    ["sound", "提示音", "完成与休息结束短音"],
-    ["voice", "语音播报", "休息结束语音提醒"]
-  ].forEach(function (o) {
-    var on = s[o[0]] !== false;
-    h += '<div class="row" data-act="togFb" data-k="' + o[0] + '">' +
-      '<div class="rl"><div class="rt">' + o[1] + '</div><div class="rs">' + o[2] + '</div></div>' +
-      '<span class="sw ' + (on ? "on" : "") + '" id="sw-' + o[0] + '"></span></div>';
-  });
-  h += "</div></div>";
+  if (full || only === "feedback") {
+    h += '<div class="sec"><div class="sec-t">训练反馈</div><div class="card">';
+    [
+      ["haptic", "触觉反馈", "完成本组时震动"],
+      ["sound", "提示音", "完成与休息结束短音"],
+      ["voice", "语音播报", "休息结束语音提醒"]
+    ].forEach(function (o) {
+      var on = s[o[0]] !== false;
+      h += '<div class="row" data-act="togFb" data-k="' + o[0] + '">' +
+        '<div class="rl"><div class="rt">' + o[1] + '</div><div class="rs">' + o[2] + '</div></div>' +
+        '<span class="sw ' + (on ? "on" : "") + '" id="sw-' + o[0] + '"></span></div>';
+    });
+    h += "</div></div>";
 
-  h += '<div class="sec"><div class="sec-t">记录</div><div class="card">';
-  h += '<div class="row" data-act="togRir"><div class="rl"><div class="rt">显示 RIR 列</div>' +
-    '<div class="rs">RIR = 这组做完还能再做几次。不填也行，默认关</div></div>' +
-    '<span class="chev" id="rirState" style="font-size:14px;color:' +
-    (s.showRir ? "var(--blue)" : "var(--tx3)") + '">' + (s.showRir ? "开" : "关") + "</span></div>";
-  h += "</div></div>";
+    h += '<div class="sec"><div class="sec-t">个人纪录</div><div class="card">';
+    [
+      ["prAnim", "庆祝动画", "破纪录时播放庆祝动画"],
+      ["prSound", "PR 庆祝音效", "默认关闭，开启后破纪录才响"],
+      ["prVibrate", "PR 震动反馈", "破纪录时轻震一下"]
+    ].forEach(function (o) {
+      var k = o[0];
+      var on = k === "prSound" ? s.prSound === true : s[k] !== false;
+      h += '<div class="row" data-act="togPr" data-k="' + k + '">' +
+        '<div class="rl"><div class="rt">' + o[1] + '</div><div class="rs">' + o[2] + '</div></div>' +
+        '<span class="sw ' + (on ? "on" : "") + '" id="sw-' + k + '"></span></div>';
+    });
+    h += "</div></div>";
+  }
 
-  h += '<div class="sec"><div class="sec-t">数据</div><div class="card">';
-  h += '<div class="row" data-act="export"><div class="rl"><div class="rt">导出备份</div><div class="rs">存成一个文件，换手机时用</div></div><span class="chev">›</span></div>';
-  h += '<div class="row" data-act="import"><div class="rl"><div class="rt">导入备份</div><div class="rs">从备份文件恢复</div></div><span class="chev">›</span></div>';
-  h += "</div></div>";
+  if (full || only === "records") {
+    h += '<div class="sec"><div class="sec-t">记录</div><div class="card">';
+    h += '<div class="row" data-act="togRir"><div class="rl"><div class="rt">显示 RIR 列</div>' +
+      '<div class="rs">RIR = 这组做完还能再做几次。不填也行，默认关</div></div>' +
+      '<span class="chev" id="rirState" style="font-size:14px;color:' +
+      (s.showRir ? "var(--blue)" : "var(--tx3)") + '">' + (s.showRir ? "开" : "关") + "</span></div>";
+    h += "</div></div>";
+  }
 
-  h += '<div class="sec"><div class="sec-t">危险操作</div><div class="card">';
-  h += '<div class="row" data-act="wipe"><div class="rl"><div class="rt" style="color:var(--red)">清空所有数据</div><div class="rs">训练记录、体重、饮食、照片全部删除</div></div></div>';
-  h += "</div></div>";
+  if (full) {
+    h += '<div class="sec"><div class="sec-t">数据</div><div class="card">';
+    h += '<div class="row" data-act="export"><div class="rl"><div class="rt">导出备份</div><div class="rs">存成一个文件，换手机时用</div></div><span class="chev">›</span></div>';
+    h += '<div class="row" data-act="import"><div class="rl"><div class="rt">导入备份</div><div class="rs">从备份文件恢复</div></div><span class="chev">›</span></div>';
+    h += "</div></div>";
 
-  h += '<div class="foot">数据全部保存在这台手机本地，不会上传到任何服务器。<br>唯一会丢的情况：删掉这个 App，或清除浏览器 / App 数据。<br>所以请偶尔用「导出备份」存一份到网盘、文件或 iCloud。</div>';
-  openSheet("设置", h, function () { }, "完成");
+    h += '<div class="sec"><div class="sec-t">危险操作</div><div class="card">';
+    h += '<div class="row" data-act="wipe"><div class="rl"><div class="rt" style="color:var(--red)">清空所有数据</div><div class="rs">训练记录、体重、饮食、照片全部删除</div></div></div>';
+    h += "</div></div>";
+
+    h += '<div class="foot">数据全部保存在这台手机本地，不会上传到任何服务器。<br>唯一会丢的情况：删掉这个 App，或清除浏览器 / App 数据。<br>所以请偶尔用「导出备份」存一份到网盘、文件或 iCloud。</div>';
+  }
+  var sheetTitle = only === "theme" ? "外观" : only === "feedback" ? "提醒与反馈" : only === "records" ? "列表显示" : "设置";
+  openSheet(sheetTitle, h, function () { }, "完成");
 
   $("#sheetBody").onclick = function (e) {
     var r = e.target.closest("[data-act]"); if (!r) return;
@@ -5562,6 +6861,18 @@ function settingsSheet(fromDiet) {
         if (k === "haptic") vibrate(20);
         else if (k === "sound") beep();
         else if (k === "voice") speak("语音提醒已开启");
+      }
+    }
+    else if (a === "togPr") {
+      var kp = r.getAttribute("data-k");
+      var wasOn = kp === "prSound" ? s.prSound === true : s[kp] !== false;
+      s[kp] = !wasOn;
+      save("settings");
+      var swp = document.getElementById("sw-" + kp);
+      if (swp) swp.classList.toggle("on", s[kp] === true);
+      if (s[kp] === true) {
+        if (kp === "prSound") prChime();
+        else if (kp === "prVibrate") prVibrateNow();
       }
     }
   };
@@ -5916,6 +7227,7 @@ function doImport() {
         /* 常吃清单和吃饭流水。旧备份里没有这两个字段 → foods 用 null 让 loadAll 去播种预置清单 */
         jobs.push(Store.set("foods", pack.data.foods == null ? null : pack.data.foods));
         jobs.push(Store.set("meals", pack.data.meals == null ? [] : pack.data.meals));
+        jobs.push(Store.set("pr", pack.data.pr || null));
         Promise.all(jobs).then(function () { location.reload(); });
       } catch (e) { toast("文件读不了，可能损坏了"); }
     };
@@ -6042,9 +7354,10 @@ function meHTML() {
   if (!U.authReady) meta = "正在载入…";
   else if (full) {
     var age = meAgeOf(p.birth);
+    var effW = meEffectiveWeight(p);
     meta = (p.sex === "female" ? "女" : "男") +
       (age != null ? " · " + age + " 岁" : "") +
-      " · " + p.height + " cm · " + Number(p.weight).toFixed(1) + " kg";
+      " · " + p.height + " cm · " + (effW != null ? effW.toFixed(1) + " kg" : "体重未填");
   } else if (logged) {
     meta = '<button class="me-fix" data-me="editProfile">补全档案 ›</button>';
   } else {
@@ -6056,7 +7369,7 @@ function meHTML() {
   var vt = loading ? "—" : st.volume.toFixed(1);
 
   var h = '<div class="me-hero">' +
-    '<svg class="me-hero-mark" viewBox="0 0 628 659" aria-hidden="true"><use href="#ahMark"></use></svg>' +
+    '<svg class="me-hero-mark" viewBox="0 0 451 464" aria-hidden="true"><use href="#ahMark"></use></svg>' +
     '<div class="me-hero-top">' +
       '<div class="me-hero-av"><span>' + (initial || '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="12" cy="8" r="3.4"/><path d="M5 20.2c.6-3.4 3.3-5.2 7-5.2s6.4 1.8 7 5.2"/></svg>') + "</span></div>" +
       '<div class="me-hero-info"><div class="me-hero-name">' + esc(name) + "</div>" +
@@ -6070,7 +7383,8 @@ function meHTML() {
     "</div></div>";
 
   /* 我的档案 */
-  var pv = full ? (p.height + " cm · " + Number(p.weight).toFixed(1) + " kg") : "未填写";
+  var effWRow = meEffectiveWeight(p);
+  var pv = full ? (p.height + " cm · " + (effWRow != null ? effWRow.toFixed(1) + " kg" : "体重未填")) : "未填写";
   var goalRs = "蛋白 " + (D.settings.proteinTarget || "—") + " g · 目标 " + fmt(D.settings.weightTarget, 1) + " kg";
   h += '<div class="me-sec"><div class="me-sec-t">我的档案</div><div class="me-card">' +
     meRow('<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4.2v15.6M8.6 7.6L12 4.2l3.4 3.4M8.6 16.4L12 19.8l3.4-3.4"/></svg>',
@@ -6090,9 +7404,9 @@ function meHTML() {
   var fbTxt = (D.settings.haptic !== false ? "震动开" : "震动关") + " · " +
     (D.settings.voice !== false ? "语音开" : "语音关");
   h += '<div class="me-sec"><div class="me-sec-t">偏好</div><div class="me-card">' +
-    meRow('<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="12" cy="12" r="8.5"/><path d="M12 3.5v8.5h8.5"/></svg>', "外观", themeTxt, "", "prefs") +
-    meRow('<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6.5 16.5v-4.8a5.5 5.5 0 0 1 11 0v4.8l1.6 2.2H4.9z"/><path d="M10.2 21a2 2 0 0 0 3.6 0"/></svg>', "提醒与反馈", fbTxt, "", "prefs") +
-    meRow('<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M4 7h16M4 12h16M4 17h9"/></svg>', "列表显示", D.settings.showRir ? "显示 RIR 列" : "不显示 RIR 列", "", "prefs") +
+    meRow('<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="12" cy="12" r="8.5"/><path d="M12 3.5v8.5h8.5"/></svg>', "外观", themeTxt, "", "prefsTheme") +
+    meRow('<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6.5 16.5v-4.8a5.5 5.5 0 0 1 11 0v4.8l1.6 2.2H4.9z"/><path d="M10.2 21a2 2 0 0 0 3.6 0"/></svg>', "提醒与反馈", fbTxt, "", "prefsFeedback") +
+    meRow('<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M4 7h16M4 12h16M4 17h9"/></svg>', "列表显示", D.settings.showRir ? "显示 RIR 列" : "不显示 RIR 列", "", "prefsRecords") +
     "</div></div>";
 
   /* 数据（离线时备份置灰） */
@@ -6146,6 +7460,9 @@ function meClosePage(fromPop) {
     try { history.back(); } catch (e) {}
   }
 }
+window.addEventListener("resize", function () {
+  if (READY && U.tab === "cal" && U.calSeg === "month") calSyncHeight(false);
+});
 window.addEventListener("popstate", function () { if (meOpen) meClosePage(true); });
 
 document.getElementById("meBack").addEventListener("click", function () { meClosePage(false); });
@@ -6160,6 +7477,9 @@ document.getElementById("pgMe").addEventListener("click", function (e) {
     return;
   }
   if (act === "prefs") { settingsSheet(false); return; }
+  if (act === "prefsTheme") { settingsSheet(false, "theme"); return; }
+  if (act === "prefsFeedback") { settingsSheet(false, "feedback"); return; }
+  if (act === "prefsRecords") { settingsSheet(false, "records"); return; }
   if (act === "editProfile") {
     if (!meLogged()) return;
     if (window.AuthUI) AuthUI.open({ profile: true });
@@ -6182,9 +7502,342 @@ document.getElementById("pgMe").addEventListener("click", function (e) {
 
 document.getElementById("btnMe").addEventListener("click", meOpenPage);
 window.addEventListener("ah-auth-changed", function () { mePaintEntry(); if (meOpen) meRender(); });
-window.addEventListener("ah-profile-saved", function () { mePaintEntry(); if (meOpen) meRender(); if (READY) render(); });
+window.addEventListener("ah-profile-saved", function () {
+  /* 在「我的」里编辑档案体重后，同步写入今天的身体体重记录 */
+  var p = meReadProfile();
+  var w = p && p.weight != null ? parseFloat(p.weight) : NaN;
+  if (!isNaN(w) && w > 20 && w < 300) {
+    var t = ds(), v = Math.round(w * 10) / 10;
+    if (D.weight[t] !== v) { D.weight[t] = v; save("weight"); }
+  }
+  mePaintEntry(); if (meOpen) meRender(); if (READY) render();
+});
 window.addEventListener("online", function () { mePaintEntry(); if (meOpen) meRender(); });
 window.addEventListener("offline", function () { mePaintEntry(); if (meOpen) meRender(); });
+
+/* ============================================================
+   12b. Apple Music
+   ------------------------------------------------------------
+   iOS 原生壳通过 window.webkit.messageHandlers.music 提供 MusicKit 桥；
+   浏览器 / PWA 没有原生桥时，只显示「需要在 iOS App 内使用」，
+   不会伪造授权成功，也不影响任何训练功能。
+   ============================================================ */
+var Music = (function () {
+  var M = {
+    open: false, status: "loading", canPlay: false, subKnown: false,
+    kind: "songs", q: "", results: { songs: [], albums: [], playlists: [], artists: [] },
+    loading: false, searched: false, error: "", busy: false,
+    player: { hasItem: false, title: "", artist: "", artwork: "", isPlaying: false, status: "stopped", time: 0 }
+  };
+  var waiter = {}, reqSeq = 0, searchT = null;
+
+  var NOTE_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 17.5V6.2l9.5-2v10.6"/><circle cx="6.5" cy="17.5" r="2.5"/><circle cx="16" cy="15" r="2.5"/></svg>';
+  var S_PLAY = '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 5.2v13.6a1 1 0 0 0 1.5.86l11-6.8a1 1 0 0 0 0-1.72l-11-6.8A1 1 0 0 0 8 5.2z"/></svg>';
+  var S_PAUSE = '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="6" y="5" width="4.2" height="14" rx="1.3"/><rect x="13.8" y="5" width="4.2" height="14" rx="1.3"/></svg>';
+  var S_PREV = '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M6 5h2.2v14H6zM19 5.6v12.8a.9.9 0 0 1-1.35.77L8.2 13.1a1.3 1.3 0 0 1 0-2.2l9.45-6.07A.9.9 0 0 1 19 5.6z"/></svg>';
+  var S_NEXT = '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M18 5h-2.2v14H18zM5 5.6v12.8a.9.9 0 0 0 1.35.77l9.45-6.07a1.3 1.3 0 0 0 0-2.2L6.35 4.83A.9.9 0 0 0 5 5.6z"/></svg>';
+
+  function available() {
+    return !!(window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.music);
+  }
+  function call(action, args) {
+    if (!available()) return Promise.resolve({ ok: false, error: "unsupported" });
+    return new Promise(function (resolve) {
+      var rid = "m" + (++reqSeq);
+      waiter[rid] = resolve;
+      try { window.webkit.messageHandlers.music.postMessage({ reqId: rid, action: action, args: args || {} }); }
+      catch (e) { delete waiter[rid]; resolve({ ok: false, error: String(e) }); return; }
+      setTimeout(function () { if (waiter[rid]) { delete waiter[rid]; resolve({ ok: false, error: "timeout" }); } }, 15000);
+    });
+  }
+  window.__ahMusicCallback = function (m) {
+    if (!m) return;
+    if (m.event === "state" && m.state) { updatePlayer(m.state); return; }
+    if (m.reqId && waiter[m.reqId]) { var f = waiter[m.reqId]; delete waiter[m.reqId]; f(m); }
+  };
+  function updatePlayer(st) {
+    if (!st) return;
+    var p = M.player;
+    p.hasItem = !!st.hasItem;
+    p.title = st.title || "";
+    p.artist = st.artist || "";
+    p.artwork = st.artwork || "";
+    p.isPlaying = !!st.isPlaying;
+    p.status = st.status || "stopped";
+    p.time = Number(st.time) || 0;
+    paintPlayer();
+  }
+  function artHTML(url, cls) {
+    if (url) return '<span class="music-art ' + (cls || "") + '"><img src="' + esc(url) + '" alt="" loading="lazy"></span>';
+    return '<span class="music-art ph ' + (cls || "") + '">' + NOTE_SVG + "</span>";
+  }
+  function ctrlHTML(big) {
+    var p = M.player;
+    return '<button class="' + (big ? "mc-big" : "mc") + '" data-music-ctrl="prev" aria-label="上一首">' + S_PREV + "</button>" +
+      '<button class="' + (big ? "mc-big main" : "mc main") + '" data-music-ctrl="toggle" aria-label="' + (p.isPlaying ? "暂停" : "播放") + '">' + (p.isPlaying ? S_PAUSE : S_PLAY) + "</button>" +
+      '<button class="' + (big ? "mc-big" : "mc") + '" data-music-ctrl="next" aria-label="下一首">' + S_NEXT + "</button>";
+  }
+  function miniHTML() {
+    var p = M.player;
+    if (!p.hasItem || (!p.title && !p.isPlaying)) return "";
+    return '<div class="mm-art">' + artHTML(p.artwork, "sm") + "</div>" +
+      '<div class="mm-info"><b>' + esc(p.title || "正在播放") + "</b><span>" + esc(p.artist || "Apple Music") + (p.isPlaying ? " · 播放中" : " · 已暂停") + "</span></div>" +
+      '<div class="mm-ctrls">' + ctrlHTML(false) + "</div>";
+  }
+  function nowHTML() {
+    var p = M.player;
+    if (!p.hasItem) return "";
+    return '<div class="music-now card"><div class="card-pad mn-row">' +
+      artHTML(p.artwork, "md") +
+      '<div class="mn-info"><b>' + esc(p.title || "正在播放") + "</b><span>" + esc(p.artist || "Apple Music") + "</span></div>" +
+      '<div class="mn-ctrls">' + ctrlHTML(false) + "</div>" +
+      '</div></div>';
+  }
+  function focusHTML() {
+    var p = M.player;
+    if (!p.hasItem || (!p.title && !p.isPlaying)) return "";
+    return artHTML(p.artwork, "xs") +
+      '<div class="fm-info"><b>' + esc(p.title || "正在播放") + '</b><span>' + esc(p.artist || "Apple Music") + "</span></div>" +
+      '<div class="fm-ctrls">' + ctrlHTML(false) + "</div>";
+  }
+  function paintPlayer() {
+    var mini = document.getElementById("musicMini");
+    if (mini) { var h = miniHTML(); mini.innerHTML = h; mini.hidden = !h; }
+    var now = document.getElementById("musicNow");
+    if (now) now.innerHTML = nowHTML();
+    var bar = document.getElementById("focusMusicBar");
+    if (bar) bar.innerHTML = focusHTML();
+  }
+  window.__ahMusicPaint = paintPlayer;
+
+  function kindsHTML() {
+    var kinds = [["songs", "歌曲"], ["albums", "专辑"], ["playlists", "歌单"], ["artists", "艺人"]];
+    return kinds.map(function (k) {
+      return '<button class="music-kind' + (M.kind === k[0] ? " on" : "") + '" data-music-kind="' + k[0] + '">' + k[1] + "</button>";
+    }).join("");
+  }
+  function resultsHTML() {
+    if (M.loading) return '<div class="music-hint">正在搜索 Apple Music…</div>';
+    if (!M.searched) return '<div class="music-hint">搜索歌曲、艺人、专辑或歌单</div>';
+    var list = M.results[M.kind] || [];
+    if (!list.length) {
+      var nm = { songs: "歌曲", albums: "专辑", playlists: "歌单", artists: "艺人" }[M.kind];
+      return '<div class="music-hint">没有找到相关' + nm + "</div>";
+    }
+    return list.map(function (it) {
+      var sub = "";
+      if (it.type === "song") sub = (it.artist || "") + (it.album ? " · " + it.album : "");
+      else if (it.type === "album") sub = (it.artist || "") + " · 专辑";
+      else if (it.type === "playlist") sub = (it.artist || "Apple Music") + " · 歌单";
+      else sub = "艺人";
+      var playable = it.type !== "artist";
+      return '<button class="music-row" ' + (playable ? 'data-music-play="' + esc(it.id) + '" data-music-type="' + esc(it.type) + '"' : 'disabled style="opacity:1"') + ">" +
+        artHTML(it.artwork, "sm") +
+        '<span class="music-row-i"><b>' + esc(it.title || "") + "</b><span>" + esc(sub) + "</span></span>" +
+        (playable ? '<span class="music-row-go">' + S_PLAY + "</span>" : "") + "</button>";
+    }).join("");
+  }
+  function paintResults() {
+    var box = document.getElementById("musicResults");
+    if (box) box.innerHTML = resultsHTML();
+    var kbox = document.querySelector(".music-kinds");
+    if (kbox) Array.prototype.forEach.call(kbox.querySelectorAll(".music-kind"), function (b) {
+      b.classList.toggle("on", b.getAttribute("data-music-kind") === M.kind);
+    });
+  }
+  function stateCard(kind) {
+    if (kind === "unsupported") {
+      return '<div class="music-card card"><div class="card-pad">' +
+        '<span class="music-logo big">' + NOTE_SVG + "</span>" +
+        "<h2>需要在 iOS App 内使用</h2>" +
+        "<p>当前环境没有 Apple Music 原生桥（浏览器 / PWA）。请在 iPhone 上的 AH Fitness App 里打开音乐；如果使用免费个人 Apple 账号签名，还需要 Apple Developer Program 并启用 MusicKit 能力后才能授权和播放。</p>" +
+        "</div></div>";
+    }
+    if (kind === "denied" || kind === "restricted") {
+      return '<div class="music-card card"><div class="card-pad">' +
+        '<span class="music-logo big">' + NOTE_SVG + "</span>" +
+        "<h2>" + (kind === "denied" ? "Apple Music 访问已关闭" : "Apple Music 访问受限") + "</h2>" +
+        '<p>在「设置 &gt; AH Fitness &gt; 媒体与 Apple Music」里打开访问权限，这里就可以连接并播放你的音乐。</p>' +
+        '<button class="music-main-btn" data-music-act="settings">去「设置」开启</button>' +
+        "</div></div>";
+    }
+    if (kind === "notDetermined") {
+      return '<div class="music-card card"><div class="card-pad">' +
+        '<span class="music-logo big">' + NOTE_SVG + "</span>" +
+        "<h2>连接 Apple Music</h2>" +
+        "<p>授权后可以搜索 Apple Music 曲库并在训练时播放。不会自动播放，音乐播放失败也不会影响训练记录和休息计时。</p>" +
+        '<button class="music-main-btn" data-music-act="connect"' + (M.busy ? " disabled" : "") + ">" + (M.busy ? "正在请求授权…" : "连接 Apple Music") + "</button>" +
+        "</div></div>";
+    }
+    if (kind === "loading") {
+      return '<div class="music-card card"><div class="card-pad"><h2>正在检查 Apple Music 状态…</h2></div></div>';
+    }
+    if (kind === "error") {
+      return '<div class="music-card card"><div class="card-pad">' +
+        '<span class="music-logo big">' + NOTE_SVG + "</span>" +
+        "<h2>Apple Music 暂不可用</h2>" +
+        '<p>' + esc(M.error || "调用 Apple Music 失败") + "</p>" +
+        '<button class="music-main-btn" data-music-act="refresh">重试</button>' +
+        "</div></div>";
+    }
+    return "";
+  }
+  function render() {
+    var sc = document.getElementById("musicScroll");
+    if (!sc) return;
+    var topSt = document.getElementById("musicTopStatus");
+    if (topSt) {
+      topSt.textContent = !available() ? "" : (M.status === "authorized" ? (M.canPlay ? "已连接" : "未订阅") : M.status === "denied" ? "未开启" : "");
+      topSt.className = "music-top-status" + (M.status === "authorized" && M.canPlay ? " on" : "");
+    }
+    if (!available()) { sc.innerHTML = stateCard("unsupported"); return; }
+    if (M.status === "loading") { sc.innerHTML = stateCard("loading"); return; }
+    if (M.status === "error") { sc.innerHTML = stateCard("error"); return; }
+    if (M.status === "notDetermined" || M.status === "unknown") { sc.innerHTML = stateCard("notDetermined"); return; }
+    if (M.status === "denied" || M.status === "restricted") { sc.innerHTML = stateCard(M.status); return; }
+    if (M.status !== "authorized") { sc.innerHTML = stateCard("error"); return; }
+    var h = "";
+    if (M.subKnown && !M.canPlay) {
+      h += '<div class="music-note">没有检测到可用的 Apple Music 订阅：可以搜索曲库，播放需要有效订阅。</div>';
+    }
+    h += '<div id="musicNow">' + nowHTML() + "</div>";
+    h += '<div class="music-search"><input id="musicSearch" type="search" autocomplete="off" placeholder="搜索歌曲、艺人、专辑、歌单" value="' + esc(M.q) + '"></div>';
+    h += '<div class="music-kinds">' + kindsHTML() + "</div>";
+    if (M.error) h += '<div class="music-error">' + esc(M.error) + "</div>";
+    h += '<div id="musicResults">' + resultsHTML() + "</div>";
+    sc.innerHTML = h;
+    paintPlayer();
+  }
+  function refresh() {
+    if (!available()) { M.status = "unsupported"; render(); return Promise.resolve(); }
+    M.status = "loading"; M.error = ""; render();
+    return call("getStatus").then(function (res) {
+      if (!res.ok) { M.status = "error"; M.error = res.error || "无法读取 Apple Music 状态"; render(); return; }
+      var d = res.data || {};
+      M.status = d.status || "unknown";
+      M.canPlay = !!d.canPlay;
+      M.subKnown = !!d.subscriptionKnown;
+      M.error = "";
+      render();
+    });
+  }
+  function getState() {
+    if (!available()) return;
+    call("getPlaybackState").then(function (res) { if (res.ok && res.data) updatePlayer(res.data); });
+  }
+  function connect() {
+    if (!available() || M.busy) return;
+    M.busy = true; M.error = ""; render();
+    call("requestAuthorization").then(function (res) {
+      M.busy = false;
+      if (!res.ok) { M.status = "error"; M.error = res.error || "连接失败"; render(); return; }
+      var d = res.data || {};
+      M.status = d.status || "unknown";
+      M.canPlay = !!d.canPlay;
+      M.subKnown = !!d.subscriptionKnown;
+      M.error = "";
+      render();
+      if (M.status === "authorized") getState();
+      else if (M.status === "denied" || M.status === "restricted") toast("Apple Music 访问未开启");
+    });
+  }
+  function doSearch() {
+    var q = M.q.trim();
+    if (!q) { M.results = { songs: [], albums: [], playlists: [], artists: [] }; M.searched = false; M.loading = false; M.error = ""; paintResults(); return; }
+    if (M.status !== "authorized") return;
+    M.loading = true; M.error = ""; paintResults();
+    call("search", { term: q, limit: 12 }).then(function (res) {
+      M.loading = false;
+      if (!res.ok) {
+        M.error = res.error || "搜索失败";
+        M.results = { songs: [], albums: [], playlists: [], artists: [] };
+        M.searched = true;
+        paintResults();
+        return;
+      }
+      var d = res.data || {};
+      M.results = { songs: d.songs || [], albums: d.albums || [], playlists: d.playlists || [], artists: d.artists || [] };
+      M.searched = true;
+      paintResults();
+    });
+  }
+  function playItem(id, type) {
+    M.error = "";
+    call("playCatalogItem", { id: id, type: type }).then(function (res) {
+      if (!res.ok) { M.error = res.error || "播放失败"; toast(M.error); if (M.open) paintResults(); return; }
+      if (res.data) updatePlayer(res.data);
+    });
+  }
+  function ctrl(action) {
+    var act = action === "toggle" ? (M.player.isPlaying ? "pause" : "resume") : action;
+    call(act).then(function (res) {
+      if (!res.ok) { toast(res.error || "操作失败"); return; }
+      if (res.data) updatePlayer(res.data);
+    });
+  }
+  function openPage() {
+    if (M.open) return;
+    M.open = true;
+    document.body.classList.add("in-music");
+    var sec = document.getElementById("pgMusic");
+    if (sec) sec.setAttribute("aria-hidden", "false");
+    var sc = document.getElementById("musicScroll");
+    if (sc) sc.scrollTop = 0;
+    try { history.pushState({ music: 1 }, "", location.href); } catch (e) {}
+    render();
+    if (available()) { refresh().then(getState); }
+  }
+  function closePage(fromPop) {
+    if (!M.open) return;
+    M.open = false;
+    document.body.classList.remove("in-music");
+    var sec = document.getElementById("pgMusic");
+    if (sec) sec.setAttribute("aria-hidden", "true");
+    if (!fromPop && history.state && history.state.music) {
+      try { history.back(); } catch (e) {}
+    }
+  }
+
+  document.getElementById("btnMusic").addEventListener("click", openPage);
+  document.getElementById("musicBack").addEventListener("click", function () { closePage(false); });
+  window.addEventListener("popstate", function () { if (M.open) closePage(true); });
+  document.getElementById("pgMusic").addEventListener("click", function (e) {
+    var actBtn = e.target.closest("[data-music-act]");
+    if (actBtn) {
+      var act = actBtn.getAttribute("data-music-act");
+      if (act === "connect") connect();
+      else if (act === "settings") call("openSettings");
+      else if (act === "refresh") { refresh().then(getState); }
+      return;
+    }
+    var kindBtn = e.target.closest("[data-music-kind]");
+    if (kindBtn) {
+      M.kind = kindBtn.getAttribute("data-music-kind");
+      paintResults();
+      return;
+    }
+    var row = e.target.closest("[data-music-play]");
+    if (row) { playItem(row.getAttribute("data-music-play"), row.getAttribute("data-music-type")); return; }
+  });
+  document.getElementById("pgMusic").addEventListener("input", function (e) {
+    if (e.target && e.target.id === "musicSearch") {
+      M.q = e.target.value;
+      if (searchT) clearTimeout(searchT);
+      searchT = setTimeout(doSearch, 380);
+    }
+  });
+  /* 迷你播放器 / 专注页音乐条 / 正在播放卡片 的控制按钮 */
+  document.addEventListener("click", function (e) {
+    var c = e.target.closest("[data-music-ctrl]");
+    if (!c) return;
+    e.preventDefault();
+    ctrl(c.getAttribute("data-music-ctrl"));
+  });
+  window.addEventListener("online", function () { if (M.open) refresh().then(getState); });
+
+  return { open: openPage, close: closePage, refresh: refresh, getState: getState, _state: M };
+})();
+
 $("#restPlus").addEventListener("click", function () { Rest.add(30); });
 $("#restSkip").addEventListener("click", function () { Rest.stop(); });
 $("#lbClose").addEventListener("click", function () { $("#lightbox").hidden = true; });
@@ -6221,6 +7874,7 @@ if (viewScroller) {
   viewScroller.addEventListener("scroll", function () {
     $("#hdr").classList.toggle("scrolled", viewScroller.scrollTop > 12);
     if (calPopEl) closeCalPicker(true);
+    if (U.tab === "plan" && U.trainSeg === "lib") scheduleThumbScan(600);
   }, { passive: true });
 }
 window.addEventListener("resize", syncViewScroll, { passive: true });
