@@ -352,6 +352,9 @@ var DEFAULT_SETTINGS = {
   bodyHeight: 181,      // cm
   bodyWeight: 70,       // kg（算 BMR 用）
   bodyAge: 20,
+  bodyWaist: 0,         // cm（选填）
+  bodyChest: 0,         // cm（选填）
+  bodyHip: 0,           // cm（选填）
   activity: 1.55,       // 1.2 / 1.375 / 1.55 / 1.725 / 1.9
   phase: "cut",         // cut / maintain / bulk
   phaseAdjust: 400,     // 减脂缺口或增肌盈余的绝对值
@@ -510,6 +513,13 @@ function loadAll() {
     })();
     D.nutri = r[3] || {};
     D.settings = Object.assign({}, DEFAULT_SETTINGS, r[4] || {});
+    (function () {
+      var lwS = latestBodyWeight();
+      if (lwS != null && num(D.settings.bodyWeight) !== lwS) {
+        D.settings.bodyWeight = lwS;
+        save("settings");
+      }
+    })();
     /* 老数据没有 tdeeAuto：用设置里的体重推断它是不是自动算的。
        设置里的体重就是目标页填的那个，不会被每日体重覆盖。 */
     if (typeof D.settings.tdeeAuto !== "boolean") {
@@ -1210,7 +1220,9 @@ function renderCurrentTab() {
   if (U.tab === "cal" && U.calSeg === "month") calSyncHeight(false);
   if (U.tab === "plan" && U.trainSeg === "lib") scheduleThumbScan();
   setHeader();
+  document.body.classList.toggle("on-plan-tab", U.tab === "plan");
   initSegIndicators();
+  if (U.tab === "plan" && U.trainSeg !== "lib") syncPlanDayBar();
   if (U.tab === "train") restoreFocus();
   if (U.tab === "diet") {
     var nextP = ringPct("dietRingP"), nextK = ringPct("dietRingK");
@@ -1468,69 +1480,68 @@ function trainPlanHTML() {
   var days = (D.plan && D.plan.days) || [];
   var split = planSplitOf();
   var cur = planSelDay();
-  /* 分化类型只在「刚开始没有任何计划」时推荐选择；选过 / 已有计划后不再展示 */
   var needPick = !days.length && !(D.plan && D.plan.splitPicked);
 
-  /* 左栏：刚开始选分化类型；之后只显示每天的名称（可在「编辑」里统一改名） */
-  var l = '<div class="tr-left">';
   if (needPick) {
-    l += '<div class="tr-lbl tr-lbl-pick">选择分化类型</div>';
-    l += '<div class="tr-splits tr-splits-pick">' + ["五分化", "四分化", "三分化", "自定义"].map(function (s) {
-      return '<button class="tr-split' + (split === s ? " on" : "") + '" data-act="planSplit" data-v="' + s + '">' + s + "</button>";
-    }).join("") + "</div>";
-  } else {
-    var editing = !!U.planEdit;
-    l += '<div class="tr-lhead"><span class="tr-lbl">训练日</span>' +
-      (days.length && !editing ? '<button class="tr-ledit" data-act="planEditDays">编辑</button>' : "") + "</div>";
-    if (!days.length) {
-      l += '<div class="tr-empty-l">还没有训练日<br>点下面添加</div>';
-    } else if (editing) {
-      l += '<div class="tr-days tr-days-edit">';
-      days.forEach(function (d, i) {
-        l += '<div class="tr-dayrow editing">' +
-          '<span class="tr-day-i">' + (i + 1) + "</span>" +
-          '<input class="tr-day-input" data-day="' + d.id + '" type="text" autocomplete="off" value="' + esc(d.title) + '" placeholder="训练日名称">' +
-          "</div>";
-      });
-      l += "</div>";
-      l += '<div class="tr-editbtns"><button class="tr-edit-cancel" data-act="planEditCancel">取消</button>' +
-        '<button class="tr-edit-save" data-act="planEditSave">保存</button></div>';
-    } else {
-      l += '<div class="tr-days">';
-      days.forEach(function (d, i) {
-        var on = cur && cur.id === d.id;
-        l += '<div class="tr-dayrow' + (on ? " on" : "") + '">' +
-          '<button class="tr-day" data-act="planSelDay" data-v="' + d.id + '">' +
-            '<span class="tr-day-i">' + (i + 1) + '</span><span class="tr-day-t">' + esc(d.title) + "</span></button>" +
-          "</div>";
-      });
-      l += "</div>";
-    }
-    if (split === "自定义" && !editing) l += '<button class="tr-addday" data-act="planAddDay">+ 添加训练日</button>';
+    return '<div class="tr-pick-start">' +
+      '<div class="tr-lbl tr-lbl-pick">选择分化类型</div>' +
+      '<div class="tr-splits tr-splits-pick">' + ["五分化", "四分化", "三分化", "自定义"].map(function (s) {
+        return '<button class="tr-split' + (split === s ? " on" : "") + '" data-act="planSplit" data-v="' + s + '">' + s + "</button>";
+      }).join("") + "</div>" +
+      '<div class="note" style="text-align:center">选好后再在每一天里添加动作</div></div>';
   }
-  l += "</div>";
+  if (!days.length) {
+    return '<div class="tr-pick-start"><div class="tr-empty" style="padding:26px 12px">还没有训练日</div>' +
+      '<button class="tr-add" data-act="planAddDay" style="max-width:240px;margin:0 auto">+ 添加训练日</button></div>';
+  }
+  if (!cur) return '<div class="tr-empty">在下方选择一天</div>';
 
-  /* 右栏：选中那天的动作（顶部留白，和左栏「训练日」标题下的日期卡对齐） */
-  var r = '<div class="tr-right tr-plan-right">';
-  if (!cur) {
-    r += '<div class="tr-empty">' + (days.length ? "在左边选一天" : (needPick ? "在左边选择分化类型" : "在左边添加训练日")) + "</div>";
-  } else {
-    r += '<div class="tr-exlist">';
-    if (!cur.ex.length) r += '<div class="tr-empty">这一天还没有动作<br>点下面从动作库添加</div>';
-    cur.ex.forEach(function (ex, i) {
-      r += '<div class="tr-exrow">' +
-        '<button class="tr-exmain" data-act="exInfo" data-ex="' + ex.id + '" data-longpress="ex">' +
-          '<span class="tr-exi">' + (i + 1) + "</span>" +
-          '<span class="tr-exbody"><b>' + esc(ex.n) + "</b><small>" + ex.s + "×" + esc(ex.r) + " · " + esc(ex.mg) + "</small></span>" +
-        "</button>" +
-        '<button class="tr-exed" data-act="editEx" data-ex="' + ex.id + '" aria-label="编辑动作">⋯</button>' +
-        "</div>";
-    });
-    r += "</div>";
-    r += '<button class="tr-add" data-act="planAddEx" data-day="' + cur.id + '">+ 添加动作</button>';
+  var totalSets = cur.ex.reduce(function (a, e) { return a + e.s; }, 0);
+  var mins = Math.max(20, Math.round(totalSets * 3.2 / 5) * 5);
+  var h = '<div class="plan-page">';
+  h += '<div class="plan-daymeta"><span>' + esc(cur.tab) + " · " + cur.ex.length + " 个动作 · " + totalSets + " 组</span></div>";
+  h += '<div class="plan-card">';
+  h += '<div class="plan-h"><span class="plan-ht"><b>' + esc(cur.title) + '</b>' +
+    '<button class="plan-name-btn" data-act="planRenameDay" data-v="' + cur.id + '" aria-label="修改名称">✎</button></span>' +
+    '<span class="plan-min">' + mins + ' min</span>' +
+    '<button class="plan-edit" data-act="openDay" data-day="' + cur.id + '">' +
+    '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20h4L19 9a2.5 2.5 0 0 0-3.5-3.5L4.5 16.5 4 20z"/><path d="M13.5 7.5l3.5 3.5"/></svg>编辑</button></div>';
+  if (!cur.ex.length) h += '<div class="plan-empty-ex">这一天还没有动作<br>点下面从动作库添加</div>';
+  var prevMg = null;
+  cur.ex.forEach(function (ex, i) {
+    if (ex.mg !== prevMg) {
+      var mk = mgKey(ex.mg);
+      var bar = (mk && mk !== "other") ? ' style="--bar:var(--mb-' + mk + ')"' : "";
+      h += '<div class="plan-g"' + bar + '>' + esc(ex.mg) + "</div>";
+      prevMg = ex.mg;
+    }
+    h += '<div class="plan-row" data-act="exInfo" data-ex="' + ex.id + '" data-longpress="ex">' +
+      '<span class="plan-n">' + (i + 1) + "</span>" +
+      '<div class="plan-i"><b>' + esc(ex.n) + "</b><small>" + ex.s + " × " + esc(ex.r) + " · 休息 " + ex.rest + "s</small></div>" +
+      '<span class="chev">›</span></div>';
+  });
+  h += "</div>";
+  h += '<button class="tr-add plan-addbtn" data-act="planAddEx" data-day="' + cur.id + '">+ 添加动作</button>';
+  h += "</div>";
+
+  /* 底部训练日切换条：可左右滑动 / 点按 */
+  h += '<div class="plan-daybar"><div class="plan-daybar-in" id="planDayBar">' +
+    days.map(function (d, i) {
+      return '<button class="plan-daychip' + (cur && cur.id === d.id ? " on" : "") + '" data-act="planSelDay" data-v="' + d.id + '">' + esc(d.title) + "</button>";
+    }).join("") +
+    (split === "自定义" ? '<button class="plan-daychip add" data-act="planAddDay">+ 添加</button>' : "") +
+    "</div></div>";
+  return h;
+}
+
+function syncPlanDayBar() {
+  var bar = document.getElementById("planDayBar");
+  if (!bar) return;
+  var on = bar.querySelector(".plan-daychip.on");
+  if (on && bar.scrollWidth > bar.clientWidth) {
+    var left = on.offsetLeft - bar.clientWidth / 2 + on.offsetWidth / 2;
+    try { bar.scrollTo({ left: Math.max(0, left), behavior: "smooth" }); } catch (e) { bar.scrollLeft = Math.max(0, left); }
   }
-  r += "</div>";
-  return '<div class="tr-split-wrap">' + l + r + "</div>";
 }
 
 function choosePlanSplit(name) {
@@ -3784,7 +3795,6 @@ var Focus = (function () {
   function top(meta) {
     return '<div class="focus-top">' +
       '<div class="focus-brand">' +
-        '<span class="focus-logo"><svg viewBox="0 0 451 464" aria-hidden="true"><use href="#ahMark" xlink:href="#ahMark"></use></svg></span>' +
         '<span class="focus-meta">' + meta + '</span>' +
       '</div>' +
       '<button class="focus-exit" data-act="focusExit"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M15 6l-6 6 6 6"/></svg>退出</button>' +
@@ -5997,9 +6007,7 @@ function weightSheet() {
     var v = parseFloat($("#wIn").value);
     if (isNaN(v) || v <= 20 || v >= 300) { toast("填一个 20–300 之间的数字"); return; }
     v = Math.round(v * 10) / 10;
-    D.weight[t] = v;
-    save("weight");
-    syncProfileWeight(v);
+    syncBodyWeightEverywhere(v);
     toast("已记录 " + fmt(v, 1) + " kg");
     closeSheet();
   }
@@ -6825,7 +6833,7 @@ function settingsSheet(fromDiet, only) {
   $("#sheetBody").onclick = function (e) {
     var r = e.target.closest("[data-act]"); if (!r) return;
     var a = r.getAttribute("data-act");
-    if (a === "openGoals") { goalSheet(); }
+    if (a === "openGoals") { goalSheet(true); }
     else if (a === "authOpen") { closeSheet(); setTimeout(function () { AuthUI.open(); }, 320); }
     else if (a === "authLogout") {
       Auth.logout().then(function () {
@@ -6878,8 +6886,132 @@ function settingsSheet(fromDiet, only) {
   };
 }
 
+
+/* ============================================================
+   身体数据（性别 / 身高 / 体重 / 年龄 / 腰围 / 胸围 / 臀围）
+   - 体重与「身体」页每日体重双向同步
+   - 训练与饮食目标统一读取这里的数据计算 BMR / TDEE / 蛋白
+   ============================================================ */
+function bodyDataOf() {
+  var s = D.settings || {};
+  var lw = latestBodyWeight();
+  var prof = meReadProfile();
+  var pw = prof && prof.weight != null ? parseFloat(prof.weight) : NaN;
+  return {
+    sex: s.sex === "female" ? "female" : "male",
+    height: num(s.bodyHeight) || 181,
+    weight: lw != null ? lw : (!isNaN(pw) && pw > 0 ? pw : (num(s.bodyWeight) || 70)),
+    age: num(s.bodyAge) || 20,
+    waist: num(s.bodyWaist) || 0,
+    chest: num(s.bodyChest) || 0,
+    hip: num(s.bodyHip) || 0
+  };
+}
+/* 按身体数据 + 目标参数重算 BMR / TDEE / 缺口 / 蛋白目标 */
+function recalcTargetsFromBody() {
+  var s = D.settings; if (!s) return;
+  var w = num(s.bodyWeight) || 70;
+  var h = num(s.bodyHeight) || 181;
+  var age = num(s.bodyAge) || 20;
+  var bmr = 10 * w + 6.25 * h - 5 * age + (s.sex === "female" ? -161 : 5);
+  var tdee = bmr * (num(s.activity) || 1.55);
+  var phase = s.phase === "maintain" || s.phase === "bulk" ? s.phase : "cut";
+  var intensity = phase === "maintain" ? 0 : (Math.abs(num(s.phaseAdjust)) || (phase === "bulk" ? 300 : 400));
+  var adj = phase === "cut" ? -intensity : phase === "bulk" ? intensity : 0;
+  var daily = tdee + adj;
+  s.tdeeAuto = true;
+  s.tdee = clamp(Math.round(tdee), 800, 8000);
+  s.deficitTrain = clamp(Math.round(tdee - (daily + 100)), -2000, 2000);
+  s.deficitRest = clamp(Math.round(tdee - (daily - 100)), -2000, 2000);
+  s.proteinTarget = clamp(Math.round(w * 1.8), 30, 400);
+  save("settings");
+}
+/* 体重写入口：身体页 / 身体数据 / 档案 三处都走这里，保持一致 */
+function syncBodyWeightEverywhere(v) {
+  v = Math.round(parseFloat(v) * 10) / 10;
+  if (!(v > 0)) return;
+  var t = ds();
+  D.weight[t] = v;
+  save("weight");
+  syncProfileWeight(v);
+  if (D.settings) {
+    D.settings.bodyWeight = v;
+    recalcTargetsFromBody();
+  }
+}
+
+function bodyDataSheet() {
+  var s = D.settings || {};
+  var cur = bodyDataOf();
+  var sex = cur.sex;
+
+  function fld(label, id, val, step, unit, ph) {
+    return '<div class="fld"><label for="' + id + '">' + label + "</label>" +
+      '<input class="num" type="number" inputmode="decimal" id="' + id + '" value="' + (val > 0 ? val : "") + '" step="' + step + '"' + (ph ? ' placeholder="' + ph + '"' : "") + ">" +
+      (unit ? '<span class="goal-unit">' + unit + "</span>" : "") + "</div>";
+  }
+  var h = '<div class="card">' +
+    '<div class="fld"><label>性别</label><div class="goal-sex" id="bdSex">' +
+      '<button type="button" data-bdsex="male" class="' + (sex === "male" ? "on" : "") + '">男</button>' +
+      '<button type="button" data-bdsex="female" class="' + (sex === "female" ? "on" : "") + '">女</button></div></div>' +
+    fld("身高", "bdH", cur.height, "1", "cm") +
+    fld("体重", "bdW", cur.weight, "0.1", "kg") +
+    '<div class="rs" style="padding:0 var(--gap) 10px;font-size:11px;color:var(--tx3);line-height:1.5">与「身体」页体重保持同步：这里或身体页任意一边修改，另一边会一起变。</div>' +
+    fld("年龄", "bdAge", cur.age, "1", "岁") +
+    fld("腰围", "bdWaist", cur.waist, "0.5", "cm", "选填") +
+    fld("胸围", "bdChest", cur.chest, "0.5", "cm", "选填") +
+    fld("臀围", "bdHip", cur.hip, "0.5", "cm", "选填") +
+    "</div>" +
+    '<div class="note" style="margin-top:12px">这些数据会用于「训练与饮食目标」的 BMR / TDEE / 蛋白计算。</div>';
+
+  openSheet("身体数据", h, function () {
+    var hh = clamp(parseFloat($("#bdH").value) || cur.height, 120, 230);
+    var ww = parseFloat($("#bdW").value);
+    if (isNaN(ww) || ww < 30 || ww > 300) { toast("体重填 30–300 kg"); return "keep"; }
+    ww = Math.round(ww * 10) / 10;
+    var age = clamp(parseInt($("#bdAge").value, 10) || cur.age, 12, 100);
+    function optVal(id) {
+      var v = parseFloat($(id).value);
+      return isNaN(v) || v <= 0 ? 0 : Math.round(v * 10) / 10;
+    }
+    var waist = optVal("#bdWaist"), chest = optVal("#bdChest"), hip = optVal("#bdHip");
+    s.sex = sex;
+    s.bodyHeight = Math.round(hh);
+    s.bodyAge = Math.round(age);
+    s.bodyWaist = waist;
+    s.bodyChest = chest;
+    s.bodyHip = hip;
+    /* 体重同步：身体页今日体重 + 档案体重 + settings.bodyWeight */
+    D.weight[ds()] = ww;
+    save("weight");
+    syncProfileWeight(ww);
+    s.bodyWeight = ww;
+    var p = meReadProfile();
+    if (p) {
+      p.sex = sex;
+      p.height = s.bodyHeight;
+      p.weight = ww;
+      try { localStorage.setItem("ah_profile", JSON.stringify(p)); } catch (e) {}
+    }
+    recalcTargetsFromBody();
+    toast("身体数据已保存");
+    closeSheet();
+    return "keep";
+  }, "保存");
+
+  $("#sheetBody").onclick = function (e) {
+    var b = e.target.closest("#bdSex [data-bdsex]");
+    if (!b) return;
+    sex = b.getAttribute("data-bdsex");
+    Array.prototype.forEach.call(document.querySelectorAll("#bdSex button"), function (x) {
+      x.classList.toggle("on", x === b);
+    });
+  };
+  setTimeout(function () { var el = $("#bdH"); if (el) el.focus(); }, 350);
+}
+
 /* ---------- 目标（从设置里单独开一层） ---------- */
-function goalSheet() {
+function goalSheet(fromSettings) {
   var s = D.settings;
   var phase = s.phase === "maintain" || s.phase === "bulk" ? s.phase : "cut";
   var intensity = phase === "maintain" ? 0 : (Math.abs(num(s.phaseAdjust)) || (phase === "bulk" ? 300 : 400));
@@ -6912,10 +7044,11 @@ function goalSheet() {
   }
   function readBody() {
     var b = initBody();
+    /* 性别 / 身高 / 体重 / 年龄 统一来自「身体数据」，这里只读不在这里改 */
     return {
-      h: clamp(numOr($("#goalH").value, b.h), 120, 230),
-      w: clamp(numOr($("#goalW").value, b.w), 30, 250),
-      age: clamp(numOr($("#goalAge").value, b.age), 12, 90),
+      h: clamp(num(s.bodyHeight) || b.h, 120, 230),
+      w: clamp(num(s.bodyWeight) || b.w, 30, 300),
+      age: clamp(num(s.bodyAge) || b.age, 12, 100),
       act: numOr($("#goalAct").value, b.act),
       targetW: clamp(numOr($("#goalWTarget").value, b.targetW), 30, 200)
     };
@@ -7007,14 +7140,11 @@ function goalSheet() {
         return '<button data-gphase="' + x[0] + '" class="' + (phase === x[0] ? "on" : "") + '">' + x[1] + "</button>";
       }).join("") + "</div>";
 
-    h += '<div class="sec" style="margin-top:16px"><div class="sec-t">身体数据</div><div class="card">';
-    h += '<div class="fld"><label>性别</label><div class="goal-sex" id="goalSex">' +
-      '<button data-gsex="male" class="' + (sex === "male" ? "on" : "") + '">男</button>' +
-      '<button data-gsex="female" class="' + (sex === "female" ? "on" : "") + '">女</button></div></div>';
-    h += fld("身高", "goalH", b.h, "1", "cm");
-    h += fld("体重", "goalW", b.w, "0.1", "kg");
-    h += '<div class="rs" style="padding:0 var(--gap) 10px;font-size:11px;color:var(--tx3);line-height:1.5">这里是目标设置用的体重，不跟身体页每日体重联动；饮食页的每日消耗会按最近一次体重自动算。</div>';
-    h += fld("年龄", "goalAge", b.age, "1", "岁");
+    h += '<div class="sec" style="margin-top:16px"><div class="sec-t">身体数据</div><div class="card">' +
+      '<div class="row" data-goal-body="1"><div class="rl"><div class="rt">性别 · 身高 · 体重 · 年龄</div>' +
+      '<div class="rs">' + (sex === "male" ? "男" : "女") + " · " + Math.round(b.h) + " cm · " + fmt(b.w, 1) + " kg · " + Math.round(b.age) + ' 岁</div></div><span class="chev">›</span></div>' +
+      '</div><div class="note" style="padding-top:8px">在「我的 → 身体数据」里修改</div></div>';
+    h += '<div class="sec" style="margin-top:12px"><div class="sec-t">训练与饮食目标</div><div class="card">';
     h += '<div class="fld"><label for="goalAct">日常活动量</label><select id="goalAct">' +
       ACTIVITIES.map(function (a) {
         return '<option value="' + a[0] + '"' + (Math.abs(num(b.act) - a[0]) < 0.001 ? " selected" : "") + ">" + a[1] + "</option>";
@@ -7071,10 +7201,6 @@ function goalSheet() {
     var protein = adv ? intOr($("#advP").value, c.protein) : c.protein;
     var rest = adv ? intOr($("#advRest").value, s.defaultRest) : s.defaultRest;
 
-    s.sex = sex;
-    s.bodyHeight = Math.round(b.h);
-    s.bodyWeight = Math.round(b.w * 10) / 10;
-    s.bodyAge = Math.round(b.age);
     s.activity = b.act;
     s.phase = phase;
     s.phaseAdjust = phase === "maintain" ? 0 : Math.round(intensity);
@@ -7087,7 +7213,11 @@ function goalSheet() {
     s.defaultRest = clamp(rest, 0, 600);
     save("settings");
     toast("目标已保存");
-    settingsSheet(U.tab === "diet");          /* 存完回到设置那一层 */
+    if (fromSettings) {
+      settingsSheet(U.tab === "diet");        /* 从设置里进来的，存完回到设置那一层 */
+      return "keep";
+    }
+    closeSheet();                             /* 从「我的」进来的，存完留在「我的」，不乱跳设置 */
     return "keep";
   }, "保存");
 
@@ -7118,6 +7248,10 @@ function goalSheet() {
       render();
       return;
     }
+    if (e.target.closest("[data-goal-body]")) {
+      bodyDataSheet();
+      return;
+    }
     if (e.target.closest("#goalAdvToggle")) {
       var box = $("#goalAdvBox"), row = $("#goalAdvToggle");
       var open = box.hidden;
@@ -7132,6 +7266,7 @@ function goalSheet() {
     }
   };
   syncAdv();
+  render();
 }
 
 /* ---------- 外观 ----------
@@ -7353,11 +7488,14 @@ function meHTML() {
   var meta = "";
   if (!U.authReady) meta = "正在载入…";
   else if (full) {
-    var age = meAgeOf(p.birth);
     var effW = meEffectiveWeight(p);
-    meta = (p.sex === "female" ? "女" : "男") +
-      (age != null ? " · " + age + " 岁" : "") +
-      " · " + p.height + " cm · " + (effW != null ? effW.toFixed(1) + " kg" : "体重未填");
+    var bs = D.settings || {};
+    var mSex = bs.sex === "female" ? "女" : (bs.sex === "male" ? "男" : (p.sex === "female" ? "女" : "男"));
+    var mAge = num(bs.bodyAge) || meAgeOf(p.birth);
+    var mH = num(bs.bodyHeight) || p.height;
+    meta = mSex +
+      (mAge != null ? " · " + Math.round(mAge) + " 岁" : "") +
+      " · " + mH + " cm · " + (effW != null ? effW.toFixed(1) + " kg" : "体重未填");
   } else if (logged) {
     meta = '<button class="me-fix" data-me="editProfile">补全档案 ›</button>';
   } else {
@@ -7384,11 +7522,13 @@ function meHTML() {
 
   /* 我的档案 */
   var effWRow = meEffectiveWeight(p);
-  var pv = full ? (p.height + " cm · " + (effWRow != null ? effWRow.toFixed(1) + " kg" : "体重未填")) : "未填写";
+  var bsRow = D.settings || {};
+  var pv = full ? ((num(bsRow.bodyHeight) || p.height) + " cm · " + (effWRow != null ? effWRow.toFixed(1) + " kg" : "体重未填") +
+    (num(bsRow.bodyWaist) > 0 ? " · 腰围 " + fmt(bsRow.bodyWaist, 1) + " cm" : "")) : "未填写";
   var goalRs = "蛋白 " + (D.settings.proteinTarget || "—") + " g · 目标 " + fmt(D.settings.weightTarget, 1) + " kg";
   h += '<div class="me-sec"><div class="me-sec-t">我的档案</div><div class="me-card">' +
     meRow('<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4.2v15.6M8.6 7.6L12 4.2l3.4 3.4M8.6 16.4L12 19.8l3.4-3.4"/></svg>',
-      "身高体重", pv, "", "body") +
+      "身体数据", pv, "", "bodyData") +
     meRow('<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="8.5"/><circle cx="12" cy="12" r="4.6"/><circle cx="12" cy="12" r="1.2" fill="currentColor"/></svg>',
       "训练与饮食目标", goalRs, "", "goals") +
     (logged
@@ -7471,6 +7611,7 @@ document.getElementById("pgMe").addEventListener("click", function (e) {
   if (!t) return;
   var act = t.getAttribute("data-me");
   if (act === "body") { meClosePage(false); switchTab("body"); return; }
+  if (act === "bodyData") { bodyDataSheet(); return; }
   if (act === "goals") { goalSheet(); return; }
   if (act === "login") {
     if (window.AuthUI) AuthUI.open();
@@ -7503,12 +7644,18 @@ document.getElementById("pgMe").addEventListener("click", function (e) {
 document.getElementById("btnMe").addEventListener("click", meOpenPage);
 window.addEventListener("ah-auth-changed", function () { mePaintEntry(); if (meOpen) meRender(); });
 window.addEventListener("ah-profile-saved", function () {
-  /* 在「我的」里编辑档案体重后，同步写入今天的身体体重记录 */
+  /* 在「我的」里编辑档案后，同步身体数据 / 今天体重，并重算目标 */
   var p = meReadProfile();
   var w = p && p.weight != null ? parseFloat(p.weight) : NaN;
-  if (!isNaN(w) && w > 20 && w < 300) {
-    var t = ds(), v = Math.round(w * 10) / 10;
-    if (D.weight[t] !== v) { D.weight[t] = v; save("weight"); }
+  if (D.settings) {
+    if (p && (p.sex === "male" || p.sex === "female")) D.settings.sex = p.sex;
+    if (p && num(p.height) >= 100) D.settings.bodyHeight = Math.round(num(p.height));
+    if (!isNaN(w) && w > 20 && w < 300) {
+      var t = ds(), v = Math.round(w * 10) / 10;
+      if (D.weight[t] !== v) { D.weight[t] = v; save("weight"); }
+      D.settings.bodyWeight = v;
+    }
+    recalcTargetsFromBody();
   }
   mePaintEntry(); if (meOpen) meRender(); if (READY) render();
 });
@@ -7526,10 +7673,11 @@ var Music = (function () {
   var M = {
     open: false, status: "loading", canPlay: false, subKnown: false,
     kind: "songs", q: "", results: { songs: [], albums: [], playlists: [], artists: [] },
-    loading: false, searched: false, error: "", busy: false,
+    loading: false, searched: false, error: "", busy: false, fallback: false,
     player: { hasItem: false, title: "", artist: "", artwork: "", isPlaying: false, status: "stopped", time: 0 }
   };
   var waiter = {}, reqSeq = 0, searchT = null;
+  var previewAudio = null, previewQueue = [], previewIndex = -1;
 
   var NOTE_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 17.5V6.2l9.5-2v10.6"/><circle cx="6.5" cy="17.5" r="2.5"/><circle cx="16" cy="15" r="2.5"/></svg>';
   var S_PLAY = '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 5.2v13.6a1 1 0 0 0 1.5.86l11-6.8a1 1 0 0 0 0-1.72l-11-6.8A1 1 0 0 0 8 5.2z"/></svg>';
@@ -7555,6 +7703,14 @@ var Music = (function () {
     if (m.event === "state" && m.state) { updatePlayer(m.state); return; }
     if (m.reqId && waiter[m.reqId]) { var f = waiter[m.reqId]; delete waiter[m.reqId]; f(m); }
   };
+  function pushNativePlayer() {
+    try {
+      var h = window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.ui;
+      if (!h) return;
+      var p = M.player;
+      h.postMessage({ type: "music", state: { hasItem: p.hasItem, title: p.title, artist: p.artist, artwork: p.artwork, isPlaying: p.isPlaying } });
+    } catch (e) {}
+  }
   function updatePlayer(st) {
     if (!st) return;
     var p = M.player;
@@ -7566,6 +7722,7 @@ var Music = (function () {
     p.status = st.status || "stopped";
     p.time = Number(st.time) || 0;
     paintPlayer();
+    pushNativePlayer();
   }
   function artHTML(url, cls) {
     if (url) return '<span class="music-art ' + (cls || "") + '"><img src="' + esc(url) + '" alt="" loading="lazy"></span>';
@@ -7616,17 +7773,59 @@ var Music = (function () {
       return '<button class="music-kind' + (M.kind === k[0] ? " on" : "") + '" data-music-kind="' + k[0] + '">' + k[1] + "</button>";
     }).join("");
   }
+  var BROWSE_FEAT = [
+    { title: "每周热门 100 首：全球", sub: "Apple Music", term: "Top 100 Global", cls: "cover-a", small: "每周热门 100 首", big: "全球" },
+    { title: "每周热门 100 首：中国大陆", sub: "Apple Music", term: "华语热门", cls: "cover-b", small: "每周热门 100 首", big: "中国大陆" }
+  ];
+  var BROWSE_MIX = [
+    { title: "能量充电", term: "能量", cls: "mix-orange" },
+    { title: "华语流行", term: "华语流行", cls: "mix-blue" },
+    { title: "跑步节拍", term: "跑步", cls: "mix-green" },
+    { title: "健身燃脂", term: "健身", cls: "mix-pink" },
+    { title: "放松助眠", term: "助眠", cls: "mix-purple" },
+    { title: "摇滚经典", term: "摇滚", cls: "mix-dark" }
+  ];
+  function browseHTML() {
+    var h = '<div class="music-browse">';
+    h += '<div class="music-browse-h">热门歌单 <span>Apple Music</span></div>';
+    h += '<div class="music-feat-row">' + BROWSE_FEAT.map(function (c) {
+      return '<button class="music-feat" data-music-focus="' + esc(c.term) + '">' +
+        '<span class="music-cover ' + c.cls + '"><i class="mc-brand">Apple Music</i><small>' + esc(c.small) + '</small><b>' + esc(c.big) + '</b></span>' +
+        '<b class="music-tile-title">' + esc(c.title) + '</b><span class="music-tile-sub">' + esc(c.sub) + '</span></button>';
+    }).join("") + "</div>";
+    h += '<div class="music-browse-h" style="margin-top:20px">推荐歌单</div>';
+    h += '<div class="music-mix-row">' + BROWSE_MIX.map(function (c) {
+      return '<button class="music-mix" data-music-focus="' + esc(c.term) + '">' +
+        '<span class="mm-cover ' + c.cls + '">' + esc(c.title.slice(0, 2)) + '</span><b>' + esc(c.title) + '</b><span>Apple Music</span></button>';
+    }).join("") + "</div>";
+    h += '<div class="music-hint" style="padding-top:18px">点歌单卡片按主题搜索 Apple Music 曲库</div>';
+    h += "</div>";
+    return h;
+  }
+  function resultsAreaHTML() {
+    var pre = M.error ? '<div class="music-error">' + esc(M.error) + "</div>" : "";
+    if (M.loading) return pre + '<div class="music-hint">正在搜索 Apple Music…</div>';
+    if (!M.searched) return M.error ? pre : browseHTML();
+    var fb = M.fallback ? '<div class="music-note" style="margin-top:8px">当前安装包没有可用的 MusicKit 能力：已通过 Apple 官方搜索接口显示歌曲，点歌可试听 30 秒片段；完整播放需要付费 Apple Developer Program 开启 MusicKit。</div>' : "";
+    return pre + fb + resultsHTML();
+  }
   function resultsHTML() {
     if (M.loading) return '<div class="music-hint">正在搜索 Apple Music…</div>';
-    if (!M.searched) return '<div class="music-hint">搜索歌曲、艺人、专辑或歌单</div>';
+    if (!M.searched) return "";
     var list = M.results[M.kind] || [];
     if (!list.length) {
       var nm = { songs: "歌曲", albums: "专辑", playlists: "歌单", artists: "艺人" }[M.kind];
-      return '<div class="music-hint">没有找到相关' + nm + "</div>";
+      var totalAll = (M.results.songs || []).length + (M.results.albums || []).length +
+        (M.results.playlists || []).length + (M.results.artists || []).length;
+      var tip = "";
+      if (!totalAll) {
+        tip = '<div class="music-note" style="margin:4px 2px 0">如果换多个关键词（如「周杰伦」「Taylor Swift」）在所有分类里都搜不到，通常不是歌曲不存在，而是当前安装包的 MusicKit 能力没有启用：需要付费 Apple Developer Program 账号在 App ID 上开启 MusicKit 后重新打包安装。</div>';
+      }
+      return '<div class="music-hint">没有找到相关' + nm + "</div>" + tip;
     }
     return list.map(function (it) {
       var sub = "";
-      if (it.type === "song") sub = (it.artist || "") + (it.album ? " · " + it.album : "");
+      if (it.type === "song" || it.type === "preview") sub = (it.artist || "") + (it.album ? " · " + it.album : "") + (it.type === "preview" ? " · 试听" : "");
       else if (it.type === "album") sub = (it.artist || "") + " · 专辑";
       else if (it.type === "playlist") sub = (it.artist || "Apple Music") + " · 歌单";
       else sub = "艺人";
@@ -7639,11 +7838,14 @@ var Music = (function () {
   }
   function paintResults() {
     var box = document.getElementById("musicResults");
-    if (box) box.innerHTML = resultsHTML();
+    if (box) box.innerHTML = resultsAreaHTML();
     var kbox = document.querySelector(".music-kinds");
-    if (kbox) Array.prototype.forEach.call(kbox.querySelectorAll(".music-kind"), function (b) {
-      b.classList.toggle("on", b.getAttribute("data-music-kind") === M.kind);
-    });
+    if (kbox) {
+      kbox.hidden = !(M.searched || M.loading);
+      Array.prototype.forEach.call(kbox.querySelectorAll(".music-kind"), function (b) {
+        b.classList.toggle("on", b.getAttribute("data-music-kind") === M.kind);
+      });
+    }
   }
   function stateCard(kind) {
     if (kind === "unsupported") {
@@ -7702,9 +7904,8 @@ var Music = (function () {
     }
     h += '<div id="musicNow">' + nowHTML() + "</div>";
     h += '<div class="music-search"><input id="musicSearch" type="search" autocomplete="off" placeholder="搜索歌曲、艺人、专辑、歌单" value="' + esc(M.q) + '"></div>';
-    h += '<div class="music-kinds">' + kindsHTML() + "</div>";
-    if (M.error) h += '<div class="music-error">' + esc(M.error) + "</div>";
-    h += '<div id="musicResults">' + resultsHTML() + "</div>";
+    h += '<div class="music-kinds"' + ((M.searched || M.loading) ? "" : " hidden") + ">" + kindsHTML() + "</div>";
+    h += '<div id="musicResults">' + resultsAreaHTML() + "</div>";
     sc.innerHTML = h;
     paintPlayer();
   }
@@ -7741,40 +7942,123 @@ var Music = (function () {
       else if (M.status === "denied" || M.status === "restricted") toast("Apple Music 访问未开启");
     });
   }
-  function doSearch() {
-    var q = M.q.trim();
-    if (!q) { M.results = { songs: [], albums: [], playlists: [], artists: [] }; M.searched = false; M.loading = false; M.error = ""; paintResults(); return; }
-    if (M.status !== "authorized") return;
-    M.loading = true; M.error = ""; paintResults();
-    call("search", { term: q, limit: 12 }).then(function (res) {
+  function itunesFallback(q) {
+    var url = "https://itunes.apple.com/search?term=" + encodeURIComponent(q) + "&media=music&entity=song&limit=20";
+    fetch(url).then(function (r) { return r.json(); }).then(function (j) {
+      var list = (j.results || []).map(function (x) {
+        return {
+          id: String(x.trackId || x.collectionId || ""),
+          type: "preview",
+          title: x.trackName || "",
+          artist: x.artistName || "",
+          album: x.collectionName || "",
+          artwork: (x.artworkUrl100 || x.artworkUrl60 || "").replace("100x100", "300x300"),
+          durationMs: x.trackTimeMillis || 0,
+          previewUrl: x.previewUrl || ""
+        };
+      }).filter(function (x) { return x.title && x.previewUrl; });
       M.loading = false;
-      if (!res.ok) {
-        M.error = res.error || "搜索失败";
-        M.results = { songs: [], albums: [], playlists: [], artists: [] };
-        M.searched = true;
-        paintResults();
-        return;
-      }
-      var d = res.data || {};
-      M.results = { songs: d.songs || [], albums: d.albums || [], playlists: d.playlists || [], artists: d.artists || [] };
+      M.results = { songs: list, albums: [], playlists: [], artists: [] };
       M.searched = true;
+      M.fallback = true;
+      M.pvById = {};
+      list.forEach(function (x) { M.pvById[x.id] = x; });
+      paintResults();
+    }).catch(function () {
+      M.loading = false;
+      M.results = { songs: [], albums: [], playlists: [], artists: [] };
+      M.searched = true;
+      M.fallback = false;
+      M.error = "搜索失败：请检查网络连接";
       paintResults();
     });
   }
+  function doSearch() {
+    var q = M.q.trim();
+    if (!q) { M.results = { songs: [], albums: [], playlists: [], artists: [] }; M.searched = false; M.loading = false; M.error = ""; M.fallback = false; paintResults(); return; }
+    if (M.status !== "authorized") return;
+    M.loading = true; M.error = ""; M.fallback = false; paintResults();
+    call("search", { term: q, limit: 12 }).then(function (res) {
+      var d = res.ok ? (res.data || {}) : {};
+      var total = (d.songs || []).length + (d.albums || []).length + (d.playlists || []).length + (d.artists || []).length;
+      if (!res.ok || !total) {
+        /* MusicKit 无权限 / 失败 / 空结果：改用 Apple 官方 iTunes Search 接口兜底 */
+        itunesFallback(q);
+        return;
+      }
+      M.loading = false;
+      M.results = { songs: d.songs || [], albums: d.albums || [], playlists: d.playlists || [], artists: d.artists || [] };
+      M.searched = true;
+      M.fallback = false;
+      paintResults();
+    });
+  }
+  /* ---- 试听播放（iTunes Search 返回的 30 秒 previewUrl，HTML5 Audio，无需 MusicKit） ---- */
+  function stopPreviewAudio() {
+    if (previewAudio) { try { previewAudio.pause(); } catch (e) {} }
+  }
+  function playPreview(id) {
+    var item = M.pvById && M.pvById[id];
+    if (!item || !item.previewUrl) { toast("这首歌没有可试听的片段"); return; }
+    previewQueue = (M.results.songs || []).filter(function (x) { return x.type === "preview" && x.previewUrl; });
+    previewIndex = previewQueue.findIndex(function (x) { return x.id === id; });
+    if (previewIndex < 0) previewIndex = 0;
+    startPreview();
+  }
+  function startPreview() {
+    var x = previewQueue[previewIndex]; if (!x) return;
+    if (!previewAudio) {
+      previewAudio = new Audio();
+      previewAudio.preload = "auto";
+      previewAudio.onended = function () { previewNext(1); };
+    }
+    previewAudio.src = x.previewUrl;
+    var p = previewAudio.play();
+    if (p && p.catch) p.catch(function () { toast("试听播放失败"); });
+    updatePlayer({ hasItem: true, title: x.title, artist: x.artist, artwork: x.artwork, isPlaying: true, status: "playing", time: 0 });
+  }
+  function previewToggle() {
+    if (!previewAudio) return;
+    var p = M.player;
+    if (previewAudio.paused) {
+      var pr = previewAudio.play();
+      if (pr && pr.catch) pr.catch(function () {});
+      updatePlayer({ hasItem: true, title: p.title, artist: p.artist, artwork: p.artwork, isPlaying: true, status: "playing", time: previewAudio.currentTime || 0 });
+    } else {
+      previewAudio.pause();
+      updatePlayer({ hasItem: true, title: p.title, artist: p.artist, artwork: p.artwork, isPlaying: false, status: "paused", time: previewAudio.currentTime || 0 });
+    }
+  }
+  function previewNext(dir) {
+    if (!previewQueue.length) return;
+    previewIndex = (previewIndex + dir + previewQueue.length) % previewQueue.length;
+    startPreview();
+  }
   function playItem(id, type) {
     M.error = "";
+    if (previewAudio) { stopPreviewAudio(); previewAudio = null; previewQueue = []; previewIndex = -1; }
+    M.previewMode = false;
     call("playCatalogItem", { id: id, type: type }).then(function (res) {
       if (!res.ok) { M.error = res.error || "播放失败"; toast(M.error); if (M.open) paintResults(); return; }
       if (res.data) updatePlayer(res.data);
     });
   }
   function ctrl(action) {
+    if (previewAudio && M.pvById && M.results.songs && M.results.songs.length && previewQueue.length) {
+      if (action === "toggle") { previewToggle(); return; }
+      if (action === "next") { previewNext(1); return; }
+      if (action === "prev") { previewNext(-1); return; }
+    }
     var act = action === "toggle" ? (M.player.isPlaying ? "pause" : "resume") : action;
     call(act).then(function (res) {
       if (!res.ok) { toast(res.error || "操作失败"); return; }
       if (res.data) updatePlayer(res.data);
     });
   }
+  /* 原生液态玻璃迷你播放器的按钮回调 */
+  window.AHMusicNativeControl = function (action) {
+    if (action === "prev" || action === "next" || action === "toggle") ctrl(action);
+  };
   function openPage() {
     if (M.open) return;
     M.open = true;
@@ -7816,8 +8100,22 @@ var Music = (function () {
       paintResults();
       return;
     }
+    var focus = e.target.closest("[data-music-focus]");
+    if (focus) {
+      M.q = focus.getAttribute("data-music-focus") || "";
+      M.kind = "songs";
+      var inp = document.getElementById("musicSearch");
+      if (inp) inp.value = M.q;
+      doSearch();
+      return;
+    }
     var row = e.target.closest("[data-music-play]");
-    if (row) { playItem(row.getAttribute("data-music-play"), row.getAttribute("data-music-type")); return; }
+    if (row) {
+      var rt = row.getAttribute("data-music-type");
+      if (rt === "preview") playPreview(row.getAttribute("data-music-play"));
+      else playItem(row.getAttribute("data-music-play"), rt);
+      return;
+    }
   });
   document.getElementById("pgMusic").addEventListener("input", function (e) {
     if (e.target && e.target.id === "musicSearch") {

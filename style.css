@@ -60,7 +60,7 @@
   --r:16px;
   --r-lg:20px;
   --gap:16px;
-  --tabh:50px;
+  --tabh:62px;
 
   --safe-t:env(safe-area-inset-top,0px);
   --safe-b:env(safe-area-inset-bottom,0px);
@@ -305,27 +305,38 @@ html[data-theme="dark"] .brand{background:#fff; color:#15151A; box-shadow:0 1px 
 .row .chev{color:var(--tx3); flex:none; margin-left:-4px}
 
 /* ---------------- 标签栏 ---------------- */
+/* 液态玻璃悬浮底栏（网页 / PWA） */
 #tabs{
-  position:fixed; left:0; right:0; bottom:0; z-index:70;
-  height:calc(var(--tabh) + var(--safe-b));
-  padding-bottom:var(--safe-b);
-  display:flex;
-  background:rgba(255,255,255,.86);
-  -webkit-backdrop-filter:saturate(180%) blur(22px);
-  backdrop-filter:saturate(180%) blur(22px);
-  border-top:.5px solid var(--line);
-  transition:background .3s ease, border-color .3s ease;
+  position:fixed; left:14px; right:14px; bottom:calc(var(--safe-b) + 10px); z-index:70;
+  height:62px; padding:5px 6px;
+  display:flex; align-items:stretch;
+  border-radius:31px;
+  background:rgba(255,255,255,.58);
+  -webkit-backdrop-filter:saturate(180%) blur(24px);
+  backdrop-filter:saturate(180%) blur(24px);
+  border:1px solid rgba(255,255,255,.72);
+  box-shadow:0 12px 32px -10px rgba(0,0,0,.25), inset 0 1px 0 rgba(255,255,255,.62);
+  transition:transform .3s cubic-bezier(.32,.72,0,1), opacity .22s, background .3s ease, border-color .3s ease;
+}
+html[data-theme="dark"] #tabs{
+  background:rgba(34,34,38,.62);
+  border-color:rgba(255,255,255,.14);
+  box-shadow:0 12px 32px -10px rgba(0,0,0,.65), inset 0 1px 0 rgba(255,255,255,.08);
 }
 #tabs button{
-  flex:1; display:flex; flex-direction:column; align-items:center; justify-content:center;
-  gap:3px; color:var(--tx3); font-size:12px; font-weight:500;
-  transition:color .15s, transform .12s;
+  flex:1; min-width:0; display:flex; flex-direction:column; align-items:center; justify-content:center;
+  gap:2px; color:var(--tx3); font-size:10.5px; font-weight:500;
+  border-radius:26px; transition:color .15s, transform .12s, background .2s, box-shadow .2s;
 }
-#tabs button svg{width:25px; height:25px; display:block; stroke-width:1.7}
-#tabs button.on{color:var(--tx); font-weight:600}
+#tabs button svg{width:23px; height:23px; display:block; stroke-width:1.7}
+#tabs button.on{
+  color:var(--tx); font-weight:650;
+  background:rgba(255,255,255,.78);
+  box-shadow:0 2px 8px rgba(0,0,0,.10);
+}
+html[data-theme="dark"] #tabs button.on{background:rgba(255,255,255,.14); box-shadow:none}
 #tabs button.on svg{stroke:var(--tx); stroke-width:1.9}
 #tabs button:active{transform:scale(.92)}
-html[data-theme="dark"] #tabs{background:rgba(28,28,30,.76); border-top-color:var(--line)}
 
 /* ---------------- 动作卡（训练页） ---------------- */
 .ex{
@@ -2938,13 +2949,13 @@ body.in-music #pgMusic{transform:translateX(0); pointer-events:auto}
 /* 全局迷你播放器 */
 .music-mini{
   position:fixed; left:var(--gap); right:var(--gap);
-  bottom:calc(var(--tabh) + var(--safe-b) + 10px); z-index:69;
+  bottom:calc(var(--tabh) + var(--safe-b) + 18px); z-index:69;
   display:flex; align-items:center; gap:10px; padding:8px 10px;
   border-radius:16px; background:var(--card); box-shadow:var(--sh-2);
   border:.5px solid var(--line2);
   transition:bottom .25s cubic-bezier(.32,.72,0,1);
 }
-body.resting .music-mini{bottom:calc(var(--tabh) + var(--safe-b) + 72px)}
+body.resting .music-mini{bottom:calc(var(--tabh) + var(--safe-b) + 80px)}
 body.focusing .music-mini{display:none}
 .mm-art{flex:none}
 .mm-info{flex:1; min-width:0; display:flex; flex-direction:column; gap:1px}
@@ -2964,3 +2975,134 @@ body.focusing .music-mini{display:none}
 .focus-music-bar .fm-info span{font-size:10.5px; color:rgba(235,235,245,.55); white-space:nowrap; overflow:hidden; text-overflow:ellipsis}
 .focus-music-bar .mc{color:#fff; width:32px; height:32px}
 .focus-music-bar .mc.main{background:var(--accent); color:var(--accent-fg); width:34px; height:34px}
+
+
+/* ============================================================
+   Apple Music 浏览页（热门歌单 / 推荐歌单）+ 液态玻璃播放条
+   ============================================================ */
+.music-mini{
+  background:rgba(255,255,255,.55);
+  -webkit-backdrop-filter:saturate(180%) blur(24px);
+  backdrop-filter:saturate(180%) blur(24px);
+  border:1px solid rgba(255,255,255,.72);
+  border-radius:26px; padding:8px 10px 8px 12px;
+  box-shadow:0 14px 34px -12px rgba(0,0,0,.28), inset 0 1px 0 rgba(255,255,255,.65);
+}
+html[data-theme="dark"] .music-mini{
+  background:rgba(34,34,38,.62);
+  border-color:rgba(255,255,255,.14);
+  box-shadow:0 14px 34px -12px rgba(0,0,0,.65), inset 0 1px 0 rgba(255,255,255,.08);
+}
+.music-mini .mc.main{background:var(--tx); color:var(--card)}
+.focus-music-bar{
+  background:rgba(34,34,38,.55);
+  -webkit-backdrop-filter:saturate(170%) blur(20px);
+  backdrop-filter:saturate(170%) blur(20px);
+  border:1px solid rgba(255,255,255,.16);
+  box-shadow:0 8px 24px -10px rgba(0,0,0,.5), inset 0 1px 0 rgba(255,255,255,.10);
+}
+.music-browse{padding-top:4px}
+.music-browse-h{
+  font-size:22px; font-weight:800; letter-spacing:-.5px; color:var(--tx);
+  display:flex; align-items:baseline; gap:8px; margin:10px 2px 10px;
+}
+.music-browse-h span{font-size:11px; font-weight:600; color:var(--tx3)}
+.music-feat-row{
+  display:flex; gap:12px; overflow-x:auto;
+  margin:0 calc(var(--gap) * -1); padding:0 var(--gap) 4px; scrollbar-width:none;
+}
+.music-feat-row::-webkit-scrollbar{display:none}
+.music-feat{flex:none; width:168px; text-align:left; display:flex; flex-direction:column; gap:2px}
+.music-cover{
+  position:relative; display:flex; flex-direction:column; justify-content:flex-start;
+  width:168px; height:168px; border-radius:18px; padding:14px; color:#fff; overflow:hidden;
+  box-shadow:0 10px 24px -14px rgba(0,0,0,.35);
+}
+.music-cover::after{
+  content:""; position:absolute; inset:0; pointer-events:none; mix-blend-mode:soft-light;
+  background-image:linear-gradient(90deg, rgba(255,255,255,.16) 50%, transparent 50%),
+                   linear-gradient(rgba(255,255,255,.16) 50%, transparent 50%);
+  background-size:25% 25%;
+}
+.cover-a{background:linear-gradient(135deg,#ff4d55 0%,#ff9a8b 62%,#ffd6d1 100%)}
+.cover-b{background:linear-gradient(135deg,#ff2d2d 0%,#ff5e3a 58%,#ffb199 100%)}
+.mc-brand{position:absolute; right:14px; top:12px; font-style:normal; font-size:12px; font-weight:700; opacity:.95}
+.music-cover small{font-size:13px; font-weight:600; opacity:.95; margin-top:26px; position:relative; z-index:1}
+.music-cover b{font-size:30px; font-weight:800; letter-spacing:-.5px; line-height:1.15; margin-top:2px; position:relative; z-index:1}
+.music-tile-title{
+  font-size:14px; font-weight:700; margin-top:8px; color:var(--tx);
+  white-space:nowrap; overflow:hidden; text-overflow:ellipsis; width:100%;
+}
+.music-tile-sub{font-size:11.5px; color:var(--tx2)}
+.music-mix-row{
+  display:flex; gap:12px; overflow-x:auto;
+  margin:0 calc(var(--gap) * -1); padding:0 var(--gap) 4px; scrollbar-width:none;
+}
+.music-mix-row::-webkit-scrollbar{display:none}
+.music-mix{flex:none; width:148px; text-align:left; display:flex; flex-direction:column; gap:2px}
+.mm-cover{
+  width:148px; height:148px; border-radius:16px; display:flex; align-items:center; justify-content:center;
+  font-size:30px; font-weight:800; color:rgba(255,255,255,.92); letter-spacing:-1px;
+  margin-bottom:7px; box-shadow:0 10px 24px -14px rgba(0,0,0,.35);
+}
+.mix-orange{background:linear-gradient(140deg,#ff7a18,#ffb347 65%,#ffe0a3)}
+.mix-blue{background:linear-gradient(140deg,#1e5bff,#4f9dff 65%,#b3d7ff)}
+.mix-green{background:linear-gradient(140deg,#0e9569,#38c98e 65%,#bdf3dd)}
+.mix-pink{background:linear-gradient(140deg,#ff2d6f,#ff6b9a 65%,#ffc2d6)}
+.mix-purple{background:linear-gradient(140deg,#6e4bff,#9b7bff 65%,#d9ccff)}
+.mix-dark{background:linear-gradient(140deg,#232326,#4a4a52 70%,#77777f)}
+.music-mix b{font-size:14px; font-weight:700; color:var(--tx); white-space:nowrap; overflow:hidden; text-overflow:ellipsis}
+.music-mix span{font-size:11.5px; color:var(--tx2)}
+.music-kinds[hidden]{display:none}
+
+/* ============================================================
+   计划页新版：全宽计划卡（按部位分组）+ 底部可滑动的训练日切换条
+   ============================================================ */
+.tr-pick-start{padding:18px var(--gap)}
+.tr-pick-start .tr-splits-pick{max-width:320px; margin:0 auto}
+.plan-page{padding:2px 0 0}
+.plan-daymeta{padding:8px var(--gap) 12px; font-size:15px; font-weight:700; letter-spacing:-.2px; color:var(--tx2)}
+.plan-ht{flex:1; min-width:0; display:flex; align-items:center; gap:4px}
+.plan-ht b{font-size:18px; font-weight:700; letter-spacing:-.2px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap}
+.plan-name-btn{
+  flex:none; width:28px; height:28px; border-radius:8px; color:var(--tx3);
+  font-size:13px; display:grid; place-items:center;
+}
+.plan-name-btn:active{background:var(--fill); color:var(--tx)}
+.plan-h .plan-min{flex:none; font:500 12.5px var(--fm); color:var(--tx3); white-space:nowrap; font-variant-numeric:tabular-nums}
+.plan-empty-ex{padding:28px var(--gap); text-align:center; color:var(--tx2); font-size:14px; line-height:1.7}
+.plan-addbtn{
+  display:block; width:calc(100% - var(--gap) * 2); height:44px; margin:12px auto 0;
+  border-radius:13px; background:var(--card); border:1px solid var(--line);
+  color:var(--tx); font-size:14px; font-weight:600;
+}
+.plan-daybar{
+  position:fixed; left:10px; right:10px; bottom:calc(var(--safe-b) + 82px);
+  z-index:66; pointer-events:none;
+}
+.plan-daybar-in{
+  display:flex; gap:4px; overflow-x:auto; padding:6px; border-radius:22px;
+  pointer-events:auto; scrollbar-width:none;
+  background:rgba(255,255,255,.66);
+  -webkit-backdrop-filter:saturate(180%) blur(22px);
+  backdrop-filter:saturate(180%) blur(22px);
+  border:1px solid rgba(255,255,255,.72);
+  box-shadow:0 10px 28px -12px rgba(0,0,0,.25), inset 0 1px 0 rgba(255,255,255,.55);
+  -webkit-overflow-scrolling:touch;
+}
+.plan-daybar-in::-webkit-scrollbar{display:none}
+html[data-theme="dark"] .plan-daybar-in{
+  background:rgba(34,34,38,.66); border-color:rgba(255,255,255,.14);
+  box-shadow:0 10px 28px -12px rgba(0,0,0,.65), inset 0 1px 0 rgba(255,255,255,.07);
+}
+.plan-daychip{
+  flex:none; height:36px; padding:0 14px; border-radius:17px;
+  font-size:13px; font-weight:600; color:var(--tx2); white-space:nowrap; background:transparent;
+}
+.plan-daychip.on{background:var(--card); color:var(--tx); box-shadow:0 1px 4px rgba(0,0,0,.14)}
+html[data-theme="dark"] .plan-daychip.on{background:#48484A; color:#fff; box-shadow:none}
+.plan-daychip.add{color:var(--blue)}
+body.on-plan-tab #view{padding-bottom:calc(var(--safe-b) + 190px)}
+body.on-plan-tab.resting #view{padding-bottom:calc(var(--safe-b) + 270px)}
+
+.plan-ht b{color:var(--tx)}
