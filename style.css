@@ -3192,3 +3192,379 @@ body.on-plan-tab.resting #view{padding-bottom:calc(var(--safe-b) + 270px)}
 .ly-line.on .ly-tr{color:var(--tx2)}
 
 .measure-seg{margin:8px 0 8px}
+
+/* ---- v81：歌词重试按钮 / 纯文本歌词 ---- */
+.ly-empty{display:flex; align-items:center; gap:10px; flex-wrap:wrap}
+.ly-retry{
+  height:26px; padding:0 10px; border-radius:8px; background:var(--fill);
+  font-size:11.5px; font-weight:600; color:var(--tx2);
+}
+.ly-retry:active{transform:scale(.96)}
+.ly-body.plain{-webkit-mask-image:none; mask-image:none}
+
+/* ============================================================
+   v82：iOS 液态玻璃控件 / Apple Music 风格主页+新发现 / 正在播放详情
+        / 迷你播放器 / 计划日切换条 / 专注退出圆钮 / 克制动效
+   ============================================================ */
+
+/* ---- 1. 液态玻璃：顶栏按钮、分段控件、搜索栏 ---- */
+#hdr .hdr-btn{
+  background:rgba(255,255,255,.52);
+  -webkit-backdrop-filter:saturate(180%) blur(20px);
+  backdrop-filter:saturate(180%) blur(20px);
+  border:1px solid rgba(255,255,255,.72);
+  box-shadow:0 4px 14px -6px rgba(0,0,0,.22), inset 0 1px 0 rgba(255,255,255,.6);
+}
+#hdr .hdr-btn:active{background:rgba(255,255,255,.72); transform:scale(.93)}
+html[data-theme="dark"] #hdr .hdr-btn{
+  background:rgba(44,44,48,.55);
+  border-color:rgba(255,255,255,.14);
+  box-shadow:0 4px 14px -6px rgba(0,0,0,.6), inset 0 1px 0 rgba(255,255,255,.08);
+}
+html[data-theme="dark"] #hdr .hdr-btn:active{background:rgba(72,72,78,.7)}
+.hdr-btn.me-avatar{background:rgba(255,255,255,.52) !important}
+html[data-theme="dark"] .hdr-btn.me-avatar{background:rgba(44,44,48,.55) !important}
+
+.seg{
+  background:rgba(118,118,128,.12);
+  -webkit-backdrop-filter:saturate(180%) blur(18px);
+  backdrop-filter:saturate(180%) blur(18px);
+  border:1px solid rgba(255,255,255,.55);
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.35);
+}
+html[data-theme="dark"] .seg{
+  background:rgba(120,120,128,.24);
+  border-color:rgba(255,255,255,.08);
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.05);
+}
+.seg-thumb, html[data-theme="dark"] .seg-thumb{
+  background:rgba(255,255,255,.82);
+  -webkit-backdrop-filter:blur(10px);
+  backdrop-filter:blur(10px);
+  box-shadow:0 2px 8px -2px rgba(0,0,0,.18), inset 0 1px 0 rgba(255,255,255,.8);
+}
+html[data-theme="dark"] .seg-thumb{
+  background:rgba(99,99,106,.86);
+  box-shadow:0 2px 8px -2px rgba(0,0,0,.5), inset 0 1px 0 rgba(255,255,255,.1);
+}
+.seg.has-thumb > button{color:var(--tx2)}
+.seg.has-thumb > button.on{color:var(--tx)}
+.seg:not(.has-thumb) button.on{background:rgba(255,255,255,.8)}
+html[data-theme="dark"] .seg:not(.has-thumb) button.on{background:rgba(99,99,106,.86)}
+
+.meal-search input, .food-search, .tr-searchbox input, .ex-pick-search input{
+  background:rgba(255,255,255,.55) !important;
+  -webkit-backdrop-filter:saturate(180%) blur(18px);
+  backdrop-filter:saturate(180%) blur(18px);
+  border:1px solid rgba(255,255,255,.7) !important;
+  box-shadow:0 4px 14px -8px rgba(0,0,0,.2), inset 0 1px 0 rgba(255,255,255,.55);
+}
+.ex-pick-search input{box-shadow:inset 0 0 0 1px var(--field-line)}
+html[data-theme="dark"] .meal-search input, html[data-theme="dark"] .food-search,
+html[data-theme="dark"] .tr-searchbox input, html[data-theme="dark"] .ex-pick-search input{
+  background:rgba(44,44,48,.62) !important;
+  border-color:rgba(255,255,255,.12) !important;
+  box-shadow:0 4px 14px -8px rgba(0,0,0,.6), inset 0 1px 0 rgba(255,255,255,.06);
+}
+.food-search{box-shadow:0 4px 14px -8px rgba(0,0,0,.2), inset 0 1px 0 rgba(255,255,255,.55) !important}
+
+/* ---- 2. 底栏：音乐页保留底栏、正在播放页隐藏 ---- */
+body.in-music #tabs{transform:none; opacity:1; pointer-events:auto}
+body.in-music .music-mini{display:flex}
+body.in-nowplaying #tabs{transform:translateY(140%); opacity:0; pointer-events:none}
+body.in-nowplaying .music-mini{display:none}
+
+/* ---- 3. 音乐页顶部栏 + 搜索圆钮/展开搜索框 ---- */
+#pgMusic{background:var(--bg)}
+.music-top{
+  flex:none; display:flex; align-items:center; gap:10px;
+  padding:calc(var(--safe-t) + 8px) var(--gap) 8px; min-height:52px;
+  position:relative; z-index:3;
+}
+.music-top .music-back{
+  width:38px; height:38px; border-radius:50%; flex:none; display:grid; place-items:center;
+  background:rgba(255,255,255,.55); border:1px solid rgba(255,255,255,.7);
+  -webkit-backdrop-filter:saturate(180%) blur(20px); backdrop-filter:saturate(180%) blur(20px);
+  box-shadow:0 4px 14px -8px rgba(0,0,0,.22);
+  color:var(--tx);
+}
+html[data-theme="dark"] .music-top .music-back{background:rgba(44,44,48,.6); border-color:rgba(255,255,255,.12)}
+.music-top-mid{flex:1; min-width:0; display:flex; align-items:baseline; gap:8px}
+.music-top-mid b{font-size:17px; font-weight:700; letter-spacing:-.2px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap}
+.music-top-status{flex:none; font-size:11px; font-weight:600; color:var(--tx3); padding:3px 9px; border-radius:100px; background:var(--fill)}
+.music-top-status:empty{display:none}
+.music-top-status.on{color:var(--green); background:var(--green-t)}
+.music-circ-btn{
+  width:38px; height:38px; border-radius:50%; flex:none; display:grid; place-items:center;
+  color:var(--tx); background:rgba(255,255,255,.55);
+  border:1px solid rgba(255,255,255,.7);
+  -webkit-backdrop-filter:saturate(180%) blur(20px); backdrop-filter:saturate(180%) blur(20px);
+  box-shadow:0 4px 14px -8px rgba(0,0,0,.22), inset 0 1px 0 rgba(255,255,255,.6);
+  transition:transform .18s cubic-bezier(.2,1.3,.4,1), opacity .18s ease;
+}
+.music-circ-btn svg{width:19px; height:19px}
+.music-circ-btn:active{transform:scale(.9)}
+html[data-theme="dark"] .music-circ-btn{background:rgba(44,44,48,.6); border-color:rgba(255,255,255,.12)}
+.music-top.searching .music-top-mid{display:none}
+.music-top.searching .music-back{display:none}
+.music-searchrow{flex:1; min-width:0; display:flex; align-items:center; gap:8px; animation:searchGrow .26s cubic-bezier(.22,.8,.24,1)}
+@keyframes searchGrow{from{opacity:0; transform:scaleX(.82) translateY(-2px)} to{opacity:1; transform:none}}
+.music-searchbox{
+  flex:1; min-width:0; display:flex; align-items:center; gap:7px; height:40px; padding:0 12px;
+  border-radius:20px; background:rgba(118,118,128,.13);
+  -webkit-backdrop-filter:saturate(180%) blur(18px); backdrop-filter:saturate(180%) blur(18px);
+  border:1px solid rgba(255,255,255,.5);
+}
+html[data-theme="dark"] .music-searchbox{background:rgba(44,44,48,.66); border-color:rgba(255,255,255,.1)}
+.music-searchbox svg{flex:none; width:16px; height:16px; color:var(--tx3)}
+.music-searchbox input{flex:1; min-width:0; border:0; outline:0; background:transparent; font:inherit; font-size:15px; color:var(--tx)}
+.music-searchbox input::placeholder{color:var(--tx3)}
+.music-cancel{flex:none; height:36px; padding:0 8px; font-size:15px; font-weight:500; color:var(--blue)}
+
+/* ---- 4. 音乐主页 / 列表页 / 搜索页 ---- */
+.music-scroll{padding:4px var(--gap) calc(var(--tabh) + var(--safe-b) + 96px)}
+.music-home, .music-list, .music-search-land{animation:fadeUp .26s cubic-bezier(.22,.8,.24,1)}
+.mh-head{display:flex; align-items:baseline; gap:10px; padding:6px 2px 2px}
+.mh-head h1{font-size:32px; font-weight:800; letter-spacing:-.9px; line-height:1.1}
+.mh-head span{font-size:11.5px; font-weight:600; color:var(--tx3)}
+.music-browse-h .mh-t{font-size:21px; font-weight:800; letter-spacing:-.4px; color:var(--tx)}
+.mh-more{margin-left:auto; font-size:13px; font-weight:600; color:var(--blue); padding:4px 2px}
+.music-empty-line{
+  padding:16px 14px; border-radius:14px; background:var(--card); box-shadow:var(--sh-1);
+  font-size:12.5px; color:var(--tx3); line-height:1.6;
+}
+.m-songlist{background:var(--card); border-radius:16px; padding:2px 6px; box-shadow:var(--sh-1); margin-top:4px; animation:fadeUp .24s cubic-bezier(.22,.8,.24,1)}
+.m-song{display:flex; align-items:center; gap:4px; padding:2px 0; border-bottom:.5px solid var(--line2)}
+.m-song:last-child{border-bottom:0}
+.m-song-main{flex:1; min-width:0; display:flex; align-items:center; gap:10px; text-align:left; padding:6px 2px; border-radius:10px}
+.m-song-main:active{background:var(--fill)}
+.m-rank{flex:none; width:20px; text-align:center; font:600 12px var(--fm); color:var(--tx3); font-variant-numeric:tabular-nums}
+.m-song .music-art.sm{width:44px; height:44px; border-radius:9px}
+.m-song .music-row-i b{font-size:14.5px}
+.m-song .music-row-i span{font-size:11.5px}
+.m-song.playing .music-row-i b{color:var(--red)}
+.m-eq{flex:none; display:flex; align-items:flex-end; gap:2px; height:14px; margin-right:2px}
+.m-eq i{width:2.5px; background:var(--red); border-radius:2px; animation:eqBar .8s ease-in-out infinite}
+.m-eq i:nth-child(1){height:60%}
+.m-eq i:nth-child(2){height:100%; animation-delay:.18s}
+.m-eq i:nth-child(3){height:45%; animation-delay:.34s}
+@keyframes eqBar{0%,100%{transform:scaleY(.45)} 50%{transform:scaleY(1)}}
+.m-eq i{transform-origin:bottom}
+.music-fav{
+  flex:none; width:38px; height:38px; display:grid; place-items:center; color:var(--tx3);
+  border-radius:50%; transition:transform .18s cubic-bezier(.2,1.5,.4,1), color .18s;
+}
+.music-fav svg{width:19px; height:19px}
+.music-fav.on{color:#FF375F}
+.music-fav:active{transform:scale(.84)}
+.music-fav.pop{animation:favPop .32s cubic-bezier(.2,1.5,.4,1)}
+@keyframes favPop{0%{transform:scale(1)} 45%{transform:scale(1.32)} 100%{transform:scale(1)}}
+.music-search-meta{font-size:12px; font-weight:600; color:var(--tx3); padding:2px 4px 8px}
+.music-hist{display:flex; flex-wrap:wrap; gap:8px; padding:2px 0 12px}
+.music-hist span{width:100%; font-size:12px; font-weight:600; color:var(--tx3); margin-top:4px}
+.music-hist button{
+  height:32px; padding:0 13px; border-radius:16px; font-size:13px; font-weight:500; color:var(--tx);
+  background:rgba(118,118,128,.13); border:1px solid rgba(255,255,255,.5);
+  -webkit-backdrop-filter:blur(14px); backdrop-filter:blur(14px);
+}
+html[data-theme="dark"] .music-hist button{background:rgba(120,120,128,.26); border-color:rgba(255,255,255,.08)}
+
+/* 列表页 hero */
+.music-list{padding-top:4px}
+.ml-hero{display:flex; align-items:flex-end; gap:14px; padding:10px 2px 16px}
+.ml-cover{width:112px; height:112px; border-radius:14px; box-shadow:0 14px 30px -14px rgba(0,0,0,.45)}
+.ml-cover.ph svg{width:34px; height:34px}
+.ml-meta{flex:1; min-width:0; display:flex; flex-direction:column; gap:4px; padding-bottom:2px}
+.ml-meta b{font-size:19px; font-weight:800; letter-spacing:-.3px; line-height:1.25; display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden}
+.ml-meta span{font-size:12px; color:var(--tx2)}
+.ml-actions{margin-top:6px}
+.ml-play{
+  display:inline-flex; align-items:center; gap:6px; height:34px; padding:0 16px; border-radius:17px;
+  background:#FA2D48; color:#fff; font-size:13.5px; font-weight:700;
+  box-shadow:0 6px 16px -8px rgba(250,45,72,.7);
+}
+.ml-play svg{width:13px; height:13px}
+.ml-play:active{transform:scale(.96)}
+.ml-count{font-size:11.5px; font-weight:600; color:var(--tx3); padding:0 4px 8px}
+.ml-retry{margin-top:8px; height:34px; padding:0 18px; border-radius:17px; background:var(--fill); color:var(--tx); font-size:13px; font-weight:600}
+
+/* ---- 5. 迷你播放器（网页/PWA 版，Apple Music 风格） ---- */
+.music-mini{display:flex; align-items:center; gap:4px; padding:7px 8px 7px 9px; border-radius:26px}
+.music-mini .mm-main{flex:1; min-width:0; display:flex; align-items:center; gap:10px; text-align:left; padding:0; border-radius:18px}
+.music-mini .mm-main:active{opacity:.7}
+.music-mini .mm-art{flex:none; display:block}
+.music-mini .music-art.sm{width:42px; height:42px; border-radius:8px}
+.music-mini .mm-info{flex:1; min-width:0; display:flex; flex-direction:column; gap:0}
+.music-mini .mm-info b{font-size:13.5px; font-weight:650; white-space:nowrap; overflow:hidden; text-overflow:ellipsis}
+.music-mini .mm-info span{font-size:11.5px; color:var(--tx2); white-space:nowrap; overflow:hidden; text-overflow:ellipsis}
+.music-mini .mm-ctrls{flex:none; display:flex; align-items:center; gap:0}
+.music-mini .mc{width:36px; height:36px; color:var(--tx)}
+.music-mini .mc svg{width:17px; height:17px}
+.music-mini .mc.main{background:transparent !important; color:var(--tx) !important; width:38px; height:38px}
+.music-mini .mc.main svg{width:19px; height:19px}
+.music-mini:not([hidden]){animation:miniIn .28s cubic-bezier(.22,.8,.24,1)}
+@keyframes miniIn{from{opacity:0; transform:translateY(10px) scale(.97)} to{opacity:1; transform:none}}
+
+/* ---- 6. 正在播放详情页（图二风格） ---- */
+.pg-np{
+  position:fixed; inset:0; z-index:95; color:#fff; overflow:hidden;
+  transform:translateY(100%); opacity:0; pointer-events:none;
+  transition:transform .42s cubic-bezier(.32,.72,0,1), opacity .26s ease;
+  display:flex; flex-direction:column;
+  background:#1C1C1E;
+}
+body.in-nowplaying .pg-np{transform:translateY(0); opacity:1; pointer-events:auto}
+.np-bg{
+  position:absolute; inset:-60px; z-index:0;
+  background-size:cover; background-position:center;
+  filter:blur(64px) saturate(170%) brightness(.72); transform:scale(1.25); opacity:.85;
+}
+.np-bg::after{content:""; position:absolute; inset:0; background:linear-gradient(180deg, rgba(20,20,22,.18) 0%, rgba(24,24,26,.55) 55%, rgba(18,18,20,.88) 100%)}
+.pg-np > *:not(.np-bg){position:relative; z-index:1}
+.np-top{
+  flex:none; display:flex; align-items:center; justify-content:space-between;
+  padding:calc(var(--safe-t) + 8px) 18px 4px;
+}
+.np-topbtn{
+  width:38px; height:38px; border-radius:50%; display:grid; place-items:center; color:#fff;
+  background:rgba(255,255,255,.14);
+  -webkit-backdrop-filter:saturate(180%) blur(18px); backdrop-filter:saturate(180%) blur(18px);
+  border:1px solid rgba(255,255,255,.12);
+}
+.np-topbtn:active{transform:scale(.9)}
+.np-topbtn svg{width:18px; height:18px}
+.np-kicker{font-size:12px; font-weight:600; letter-spacing:.04em; color:rgba(255,255,255,.65)}
+.np-scroll{flex:1; min-height:0; overflow-y:auto; scrollbar-width:none; padding:6px 26px calc(30px + var(--safe-b))}
+.np-scroll::-webkit-scrollbar{display:none}
+.np-art{
+  width:min(76vw, 330px); aspect-ratio:1; margin:10px auto 26px; border-radius:14px; overflow:hidden;
+  background:rgba(255,255,255,.1); display:grid; place-items:center;
+  box-shadow:0 24px 60px -22px rgba(0,0,0,.75);
+  transition:transform .5s cubic-bezier(.32,.72,0,1);
+}
+body:not(.in-nowplaying) .pg-np .np-art{transform:scale(.88) translateY(26px)}
+.np-art img{width:100%; height:100%; object-fit:cover; display:block}
+.np-art-ph{color:rgba(255,255,255,.55)}
+.np-art-ph svg{width:76px; height:76px}
+.np-title-row{display:flex; align-items:flex-start; gap:10px}
+.np-title{flex:1; min-width:0}
+.np-title b{display:block; font-size:23px; font-weight:750; letter-spacing:-.3px; line-height:1.25; overflow:hidden; text-overflow:ellipsis; white-space:nowrap}
+.np-title span{display:block; margin-top:3px; font-size:16px; color:rgba(255,255,255,.68); overflow:hidden; text-overflow:ellipsis; white-space:nowrap}
+.np-like{
+  flex:none; width:40px; height:40px; margin-top:-4px; display:grid; place-items:center;
+  color:rgba(255,255,255,.86); border-radius:50%; transition:transform .2s cubic-bezier(.2,1.5,.4,1), color .2s;
+}
+.np-like svg{width:24px; height:24px}
+.np-like.on{color:#FF375F}
+.np-like:active{transform:scale(.82)}
+.np-progress{margin-top:22px}
+.np-progress input[type=range]{
+  -webkit-appearance:none; appearance:none; width:100%; height:6px; border-radius:3px; outline:none;
+  background:rgba(255,255,255,.26); display:block;
+}
+.np-progress input[type=range]::-webkit-slider-thumb{
+  -webkit-appearance:none; appearance:none; width:14px; height:14px; border-radius:50%; background:#fff;
+  box-shadow:0 1px 4px rgba(0,0,0,.4); margin-top:0;
+}
+.np-progress input[type=range]::-moz-range-thumb{width:14px; height:14px; border:0; border-radius:50%; background:#fff}
+.np-times{display:flex; justify-content:space-between; margin-top:8px; font:500 12px var(--fm); color:rgba(255,255,255,.6); font-variant-numeric:tabular-nums}
+.np-ctrls{display:flex; align-items:center; justify-content:center; gap:34px; margin:18px 0 12px}
+.np-ctl{width:56px; height:56px; display:grid; place-items:center; color:#fff; border-radius:50%; transition:transform .16s cubic-bezier(.2,1.2,.4,1)}
+.np-ctl svg{width:30px; height:30px}
+.np-ctl.main{width:68px; height:68px}
+.np-ctl.main svg{width:40px; height:40px}
+.np-ctl:active{transform:scale(.86)}
+.np-tools{display:flex; align-items:center; gap:12px; margin-top:6px}
+.np-tool{
+  width:44px; height:44px; border-radius:50%; display:grid; place-items:center; color:#fff;
+  background:rgba(255,255,255,.13); border:1px solid rgba(255,255,255,.1);
+  -webkit-backdrop-filter:blur(16px); backdrop-filter:blur(16px);
+}
+.np-tool svg{width:20px; height:20px}
+.np-tool.on{background:#fff; color:#111}
+.np-tool:active{transform:scale(.92)}
+.np-tool-spacer{flex:1}
+.np-lyrics{margin-top:16px; padding:6px 0 2px}
+.pg-np .music-lyric{background:transparent !important; box-shadow:none !important; border:0 !important; margin:0; padding:0}
+.pg-np .ly-head{padding:0 2px 4px}
+.pg-np .ly-head b, .pg-np .ly-src{color:rgba(255,255,255,.7)}
+.pg-np .ly-tool{background:rgba(255,255,255,.14); color:#fff}
+.pg-np .ly-tool.on{background:#fff; color:#111}
+.pg-np .ly-off{color:rgba(255,255,255,.7)}
+.pg-np .ly-empty{color:rgba(255,255,255,.6); padding:8px 2px}
+.pg-np .ly-body{max-height:270px}
+.pg-np .ly-line{color:rgba(255,255,255,.48); font-size:15px}
+.pg-np .ly-line.on{color:#fff}
+.pg-np .ly-line .ly-tr{color:rgba(255,255,255,.5)}
+.np-queue{margin-top:16px; background:rgba(255,255,255,.09); border-radius:16px; padding:8px 6px; border:1px solid rgba(255,255,255,.08)}
+.np-queue-h{font-size:12px; font-weight:700; color:rgba(255,255,255,.65); padding:4px 8px 6px}
+.np-queue .m-songlist{background:transparent; box-shadow:none; padding:0; animation:none}
+.np-qrow{padding:5px 4px; border-bottom-color:rgba(255,255,255,.09); border-radius:10px}
+.np-qrow:active{background:rgba(255,255,255,.1)}
+.np-qrow .music-row-i b{color:#fff}
+.np-qrow .music-row-i span{color:rgba(255,255,255,.55)}
+.np-qrow .m-rank{color:rgba(255,255,255,.5)}
+.np-qrow.playing .music-row-i b{color:#fff}
+.np-qplay{flex:none; width:28px; display:grid; place-items:center; color:#fff}
+.np-qplay svg{width:15px; height:15px}
+.np-queue .music-hint{color:rgba(255,255,255,.55); padding:16px 8px}
+
+/* ---- 7. 专注页：退出圆钮 + 顶部音乐条不再拥挤 ---- */
+.focus-top{padding-right:16px; gap:8px}
+.focus-exit{
+  width:40px; height:40px; min-width:0; padding:0; border-radius:50%; border:1px solid rgba(255,255,255,.10);
+  background:rgba(235,235,245,.13); gap:0;
+  -webkit-backdrop-filter:blur(16px); backdrop-filter:blur(16px);
+}
+.focus-exit svg{width:18px; height:18px; margin-right:1px}
+.focus-music-bar{margin-top:2px; margin-bottom:8px}
+
+/* ---- 8. 计划页训练日切换条：平均铺满、改名同步、不被播放器遮挡 ---- */
+.plan-daybar-in{display:flex; gap:4px; overflow-x:auto}
+.plan-daybar-in .plan-daychip{
+  flex:1 1 0; min-width:0; padding:0 6px; text-align:center;
+  overflow:hidden; text-overflow:ellipsis; white-space:nowrap;
+}
+.plan-daybar-in .plan-daychip.add{padding:0 8px}
+body.has-music .plan-daybar{bottom:calc(var(--safe-b) + 146px)}
+html.native-shell body.has-music .plan-daybar{bottom:calc(var(--safe-b) + 140px)}
+body.on-plan-tab.has-music #view{padding-bottom:calc(var(--safe-b) + 260px)}
+
+/* ---- 9. 克制动效（页面切换 / 列表 / 弹层） ---- */
+@keyframes fadeUp{from{opacity:0; transform:translateY(8px)} to{opacity:1; transform:none}}
+.view-inner.tab-in{animation:tabIn .26s cubic-bezier(.22,.8,.24,1)}
+@keyframes tabIn{from{opacity:0; transform:translateY(7px)} to{opacity:1; transform:none}}
+.sheet-wrap.on .sheet{animation:sheetUp .32s cubic-bezier(.22,.9,.24,1)}
+@keyframes sheetUp{from{transform:translateY(26px); opacity:.6} to{transform:none; opacity:1}}
+#viewInner .card, #viewInner .plan-card{animation:fadeUp .24s cubic-bezier(.22,.8,.24,1)}
+#viewInner .plan-row:nth-child(2){animation-delay:.02s}
+#viewInner .plan-row:nth-child(3){animation-delay:.04s}
+#viewInner .plan-row:nth-child(4){animation-delay:.06s}
+#viewInner .plan-row:nth-child(5){animation-delay:.08s}
+#viewInner .plan-row:nth-child(6){animation-delay:.1s}
+#viewInner .plan-row:nth-child(7){animation-delay:.12s}
+#viewInner .plan-row:nth-child(8){animation-delay:.14s}
+#viewInner .plan-row:nth-child(9){animation-delay:.16s}
+#viewInner .plan-row:nth-child(10){animation-delay:.18s}
+
+/* ---- 10. 切后台暂停重绘/动画（避免切回 App 卡顿） ---- */
+html.app-bg *, html.app-bg *::before, html.app-bg *::after{
+  animation-play-state:paused !important;
+  transition:none !important;
+}
+html.app-bg #hdr, html.app-bg #tabs, html.app-bg .music-mini, html.app-bg .plan-daybar-in,
+html.app-bg .sheet, html.app-bg .np-bg, html.app-bg .music-searchbox, html.app-bg .seg{
+  -webkit-backdrop-filter:none !important; backdrop-filter:none !important;
+}
+
+@media (prefers-reduced-motion: reduce){
+  .music-home, .music-list, .music-search-land, .m-songlist, .music-searchrow,
+  .view-inner.tab-in, #viewInner .card, #viewInner .plan-card, .music-mini:not([hidden]),
+  .sheet-wrap.on .sheet{animation:none !important}
+  .pg-np, .np-art, .m-eq i, .music-fav{transition:none !important; animation:none !important}
+}
+
+/* v82 补充：网页/PWA 模式下音乐页保留底栏与迷你播放器，且压在音乐页之上 */
+body.in-music #tabs{z-index:85}
+body.in-music .music-mini{z-index:84}
+body.in-nowplaying #tabs{z-index:70}
