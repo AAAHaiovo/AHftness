@@ -1,16 +1,16 @@
 /* Service Worker —— 让 App 离线也能用
    策略：安装时把静态文件全部缓存；页面导航网络优先（更新更不容易卡），
    带版本号的静态文件缓存优先（离线仍能开）。 */
-var CACHE = "fitness-v82";
+var CACHE = "fitness-v84";
 var ASSETS = [
   "./",
   "./index.html",
-  "./style.css?v=82",
-  "./auth.js?v=82",
-  "./auth-ui.js?v=82",
-  "./app.js?v=82",
-  "./exercise-index.js?v=82",
-  "./body-paths.js?v=82",
+  "./style.css?v=84",
+  "./auth.js?v=84",
+  "./auth-ui.js?v=84",
+  "./app.js?v=84",
+  "./exercise-index.js?v=84",
+  "./body-paths.js?v=84",
   "./manifest.webmanifest",
   "./icons/icon-180.png",
   "./icons/icon-192.png",
@@ -46,8 +46,8 @@ self.addEventListener("install", function (e) {
       })).then(function () {
         /* App 壳是必须的。只要有一个没缓存成功，就不要激活新 SW、
            也不要删旧缓存 —— 否则断网/弱网时可能只剩一个空壳。 */
-        var critical = ["./", "./index.html", "./style.css?v=82", "./app.js?v=82",
-          "./exercise-index.js?v=82", "./body-paths.js?v=82"];
+        var critical = ["./", "./index.html", "./style.css?v=84", "./app.js?v=84",
+          "./exercise-index.js?v=84", "./body-paths.js?v=84"];
         return Promise.all(critical.map(function (u) { return c.match(u); })).then(function (hits) {
           for (var i = 0; i < hits.length; i++) if (!hits[i]) throw new Error("critical cache missing");
         });
@@ -78,17 +78,17 @@ self.addEventListener("fetch", function (e) {
      断网再退回缓存。避免旧缓存把整个 App 卡在“正在加载”。
      带版本号的 app.js / style.css 仍然缓存优先，离线也能开。 */
   if (req.mode === "navigate") {
+    /* 页面导航改为「缓存优先 + 后台更新」：切回 App 重载时秒开缓存壳，不再等网络白屏 */
     e.respondWith(
-      fetch(req).then(function (res) {
-        if (res && res.ok && res.type === "basic") {
-          var copy = res.clone();
-          caches.open(CACHE).then(function (c) { c.put(req, copy); });
-        }
-        return res;
-      }).catch(function () {
-        return caches.match(req).then(function (hit) {
-          return hit || caches.match("./index.html");
-        });
+      caches.match("./index.html").then(function (hit) {
+        var net = fetch(req).then(function (res) {
+          if (res && res.ok && res.type === "basic") {
+            var copy = res.clone();
+            caches.open(CACHE).then(function (c) { c.put("./index.html", copy); });
+          }
+          return res;
+        }).catch(function () { return hit; });
+        return hit || net;
       })
     );
     return;
