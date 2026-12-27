@@ -1133,13 +1133,30 @@ var TABS = [
   { id: "plan", t: "计划", ic: '<rect x="4.8" y="4.6" width="14.4" height="16.2" rx="3.4"/><path d="M9.2 4.6V3.4h5.6v1.2"/><path d="M8.8 11.2h6.4M8.8 15.2h4.2"/>' }
 ];
 
+var justPressedTab = "";
 function buildTabs() {
   $("#tabs").innerHTML = TABS.map(function (t) {
-    return '<button data-tab="' + t.id + '" class="' + (U.tab === t.id ? "on" : "") + '">' +
+    return '<button data-tab="' + t.id + '" class="' + (U.tab === t.id ? "on" : "") + (justPressedTab === t.id ? " tab-bounce" : "") + '">' +
       '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">' + t.ic + '</svg>' +
       "<span>" + t.t + "</span></button>";
   }).join("");
+  if (justPressedTab) {
+    var jp = justPressedTab;
+    setTimeout(function () { if (justPressedTab === jp) justPressedTab = ""; }, 340);
+  }
 }
+/* 底部导航按下：先缩小再弹回 */
+document.addEventListener("pointerdown", function (e) {
+  var b = e.target.closest("#tabs button");
+  if (!b) return;
+  justPressedTab = b.getAttribute("data-tab") || "";
+  b.classList.add("press");
+}, true);
+function clearTabPress() {
+  Array.prototype.forEach.call(document.querySelectorAll("#tabs button.press"), function (b) { b.classList.remove("press"); });
+}
+document.addEventListener("pointerup", clearTabPress, true);
+document.addEventListener("pointercancel", clearTabPress, true);
 
 
 /* ============================================================
@@ -1160,9 +1177,76 @@ function initSegIndicators() {
     }
     var idx = 0;
     btns.forEach(function (b, i) { if (b.classList.contains("on")) idx = i; });
+    /* 初次摆放不要走过渡：避免每次重绘时滑块从 0 滑到当前项造成闪烁 */
+    thumb.style.transition = "none";
     thumb.style.width = "calc((100% - 6px) / " + btns.length + ")";
     thumb.style.transform = "translateX(" + (idx * 100) + "%)";
+    requestAnimationFrame(function () { thumb.style.transition = ""; });
   });
+  bindSegDrag();
+}
+
+/* 分段控件支持按住滑块左右拖动切换 */
+function bindSegDrag() {
+  if (bindSegDrag.done) return;
+  bindSegDrag.done = true;
+  var drag = null;
+  document.addEventListener("pointerdown", function (e) {
+    var seg = e.target.closest(".seg");
+    if (!seg) return;
+    if (e.pointerType === "mouse" && e.button !== 0) return;
+    var btns = Array.prototype.filter.call(seg.children, function (el) { return el.tagName === "BUTTON"; });
+    if (btns.length < 2) return;
+    var cur = 0;
+    btns.forEach(function (b, i) { if (b.classList.contains("on")) cur = i; });
+    drag = { seg: seg, btns: btns, startX: e.clientX, cur: cur, rect: seg.getBoundingClientRect(), pos: cur, moved: false, id: e.pointerId, target: e.target };
+  });
+  document.addEventListener("pointermove", function (e) {
+    if (!drag || e.pointerId !== drag.id) return;
+    var dx = e.clientX - drag.startX;
+    if (!drag.moved) {
+      if (Math.abs(dx) < 5) return;
+      drag.moved = true;
+      drag.seg.classList.add("dragging");
+      try { drag.seg.setPointerCapture(e.pointerId); } catch (err) {}
+    }
+    var trackW = Math.max(1, drag.rect.width - 6);
+    var frac = Math.max(0, Math.min(1, (e.clientX - drag.rect.left - 3) / trackW));
+    drag.pos = frac * (drag.btns.length - 1);
+    var th = drag.seg.querySelector(".seg-thumb");
+    if (th) th.style.transform = "translateX(" + (drag.pos * 100) + "%)";
+    e.preventDefault();
+  }, { passive: false });
+  function endDrag(e) {
+    if (!drag || (e && e.pointerId !== drag.id)) return;
+    var d = drag; drag = null;
+    d.seg.classList.remove("dragging");
+    if (!d.moved) return;
+    var idx = Math.max(0, Math.min(d.btns.length - 1, Math.round(d.pos)));
+    d.seg._justDragged = true;
+    setTimeout(function () {
+      d.seg._justDragged = false;
+      if (idx !== d.cur) {
+        d.btns[idx].click();
+      } else {
+        var th = d.seg.querySelector(".seg-thumb");
+        if (th) {
+          th.style.transition = "";
+          th.style.transform = "translateX(" + (d.cur * 100) + "%)";
+        }
+      }
+    }, 0);
+  }
+  document.addEventListener("pointerup", endDrag);
+  document.addEventListener("pointercancel", endDrag);
+  document.addEventListener("click", function (e) {
+    var seg = e.target.closest(".seg");
+    if (seg && seg._justDragged) {
+      e.preventDefault();
+      e.stopPropagation();
+      seg._justDragged = false;
+    }
+  }, true);
 }
 /* 分段切换点击瞬间先把滑块移过去（面板随后才重绘） */
 document.addEventListener("click", function (e) {
@@ -2017,7 +2101,7 @@ function viewTodayHTML() {
     h += '<div class="th-sub"><span>已结束 · 下面可以继续补充记录</span></div>';
   } else {
     h += '<button class="th-btn" data-act="focus">继续专注训练 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M5 12h13M13 6l6 6-6 6"/></svg></button>';
-    h += '<div class="th-sub"><button data-act="scrollTable">查看全部组</button><button data-act="end">结束训练</button></div>';
+    h += '<div class="th-sub"><button data-act="end">结束训练</button></div>';
   }
   h += "</div>";
 
@@ -3198,7 +3282,6 @@ document.addEventListener("click", function (e) {
     case "pickDate":
       U.selDate = t.getAttribute("data-d");
       render();
-      animateInById("dayDetail", "detail-enter");
       break;
     case "delLog": delLog(t.getAttribute("data-d")); break;
     case "addWeight": weightSheet(); break;
@@ -7944,9 +8027,9 @@ var Music = (function () {
   })();
   function saveLS(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} }
 
-  var S_HEART_PATH = "M12 20.6C12 20.6 3.9 15.8 2.1 11 0.9 7.7 3.1 4.9 6.1 4.9c2 0 3.8 1.1 4.7 2.8h2.4c.9-1.7 2.7-2.8 4.7-2.8 3 0 5.2 2.8 4 6.1-1.8 4.8-9.9 9.6-9.9 9.6z";
-  var S_HEART = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="' + S_HEART_PATH + '"/></svg>';
-  var S_HEART_ON = '<svg viewBox="0 0 24 24" fill="currentColor" stroke="currentColor" stroke-width="1.2" stroke-linejoin="round" aria-hidden="true"><path d="' + S_HEART_PATH + '"/></svg>';
+  var S_HEART_PATH = "M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z";
+  var S_HEART = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><path d="' + S_HEART_PATH + '"/></svg>';
+  var S_HEART_ON = '<svg viewBox="0 0 24 24" fill="currentColor" stroke="none" aria-hidden="true"><path d="' + S_HEART_PATH + '"/></svg>';
   var S_SHUFFLE = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M16 4h4v4M4 20l16-16M16 20h4v-4M4 4l5 5M15 15l5 5"/></svg>';
   var STAR_PATH = "M50 6l13.4 27.2 30 4.4-21.7 21.2 5.1 29.9L50 75.6 23.2 88.7l5.1-29.9L6.6 37.6l30-4.4z";
   var STAR_BIG = '<svg viewBox="0 0 100 100" fill="currentColor" aria-hidden="true"><path d="' + STAR_PATH + '"/></svg>';
@@ -8545,6 +8628,13 @@ var Music = (function () {
   var S_SRCH_MINI = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.2 4.2"/></svg>';
   var S_COPY_MINI = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="8.5" y="8.5" width="11" height="11" rx="2.5"/><path d="M15.5 5.5H7a2.5 2.5 0 0 0-2.5 2.5v7.5"/></svg>';
   var S_X_MINI = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>';
+  function heartPop(el) {
+    if (!el || (window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches)) return;
+    el.classList.remove("pop");
+    void el.offsetWidth;
+    el.classList.add("pop");
+    setTimeout(function () { el.classList.remove("pop"); }, 460);
+  }
   function copyText(t) {
     function fallback() {
       try {
@@ -8589,7 +8679,8 @@ var Music = (function () {
       '<button class="np-like' + (fav ? " on" : "") + '" data-music-fav-now="1" aria-label="喜欢" aria-pressed="' + (fav ? "true" : "false") + '">' + (fav ? S_HEART_ON : S_HEART) + "</button></div>";
     if (M.npLyric) h += '<div class="np-lyrics" id="musicLyricSlot"></div>';
     var dur = Number(p.duration) || 0, tm = Number(p.time) || 0;
-    h += '<div class="np-progress"><input type="range" id="npSeek" min="0" max="' + Math.max(1, Math.round(dur || 1)) + '" step="1" value="' + Math.round(dur ? Math.min(tm, dur) : 0) + '" aria-label="播放进度">' +
+    var pctNow = dur > 0 ? Math.max(0, Math.min(100, tm / dur * 100)) : 0;
+    h += '<div class="np-progress"><input type="range" id="npSeek" min="0" max="' + Math.max(1, Math.round(dur || 1)) + '" step="1" value="' + Math.round(dur ? Math.min(tm, dur) : 0) + '" style="--p:' + pctNow.toFixed(1) + '%" aria-label="播放进度">' +
       '<div class="np-times"><span id="npCur">' + npFmt(tm) + '</span><span id="npRem">-' + npFmt(Math.max(0, dur - tm)) + "</span></div></div>";
     h += '<div class="np-ctrls">' +
       '<button class="np-ctl" data-music-ctrl="prev" aria-label="上一首">' + S_PREV + "</button>" +
@@ -8633,16 +8724,59 @@ var Music = (function () {
       seek.addEventListener("input", function () {
         M.seeking = true;
         var v = Number(seek.value) || 0;
+        var d0 = Number(M.player.duration) || 0;
+        seek.style.setProperty("--p", (d0 > 0 ? Math.max(0, Math.min(100, v / d0 * 100)) : 0).toFixed(1) + "%");
         var curEl = document.getElementById("npCur"); if (curEl) curEl.textContent = npFmt(v);
-        var remEl = document.getElementById("npRem"); if (remEl) remEl.textContent = "-" + npFmt(Math.max(0, (Number(M.player.duration) || 0) - v));
+        var remEl = document.getElementById("npRem"); if (remEl) remEl.textContent = "-" + npFmt(Math.max(0, d0 - v));
       });
       seek.addEventListener("change", function () {
         M.seeking = false;
         seekTo(Number(seek.value) || 0);
       });
     }
+    if (M.npLyric) bindLyricDrag();
   }
-  /* 歌词模式切换：专辑封面用 FLIP 过渡缩小/放大到左上角 */
+  /* 歌词模式：上下滑动歌词调整播放进度（上滑快进 / 下滑后退） */
+  function bindLyricDrag() {
+    var body = document.getElementById("lyBody");
+    if (!body) return;
+    var drag = null;
+    body.addEventListener("pointerdown", function (e) {
+      if (!M.npLyric) return;
+      if (e.target.closest("button")) return;
+      var dur = Number(M.player.duration) || 0;
+      if (dur <= 0) return;
+      drag = { id: e.pointerId, y0: e.clientY, t0: Number(M.player.time) || 0, t: Number(M.player.time) || 0, dur: dur };
+      try { body.setPointerCapture(e.pointerId); } catch (err) {}
+      M.seeking = true;
+      body.classList.add("dragging");
+    });
+    body.addEventListener("pointermove", function (e) {
+      if (!drag || e.pointerId !== drag.id) return;
+      var dt = (drag.y0 - e.clientY) / 24;
+      var t = Math.max(0, Math.min(drag.dur, drag.t0 + dt));
+      drag.t = t;
+      var seek = document.getElementById("npSeek");
+      if (seek) {
+        seek.value = Math.round(t);
+        seek.style.setProperty("--p", (drag.dur > 0 ? Math.max(0, Math.min(100, t / drag.dur * 100)) : 0).toFixed(1) + "%");
+      }
+      var c = document.getElementById("npCur"); if (c) c.textContent = npFmt(t);
+      var r = document.getElementById("npRem"); if (r) r.textContent = "-" + npFmt(Math.max(0, drag.dur - t));
+      e.preventDefault();
+    }, { passive: false });
+    function endDrag(e) {
+      if (!drag || (e && e.pointerId !== drag.id)) return;
+      var t = drag.t;
+      drag = null;
+      M.seeking = false;
+      body.classList.remove("dragging");
+      seekTo(t);
+    }
+    body.addEventListener("pointerup", endDrag);
+    body.addEventListener("pointercancel", endDrag);
+  }
+  /* 歌词模式切换：专辑封面用 FLIP 过渡缩小/放大到左上角（只动 transform，避免掉帧） */
   function toggleNpLyricMode() {
     var el = document.getElementById("pgNowPlaying");
     if (!el || !M.npOpen) return;
@@ -8659,21 +8793,28 @@ var Music = (function () {
     if (!newRect.width) return;
     var fly = document.createElement("div");
     fly.className = "np-art-fly";
-    fly.style.cssText = "position:fixed;left:" + oldRect.left + "px;top:" + oldRect.top + "px;width:" + oldRect.width + "px;height:" + oldRect.height + "px;border-radius:" + (M.npLyric ? 14 : 8) + "px;overflow:hidden;z-index:130;pointer-events:none;box-shadow:0 18px 44px -18px rgba(0,0,0,.7);background:rgba(255,255,255,.1)";
+    fly.style.cssText = "position:fixed;left:" + oldRect.left + "px;top:" + oldRect.top + "px;width:" + oldRect.width + "px;height:" + oldRect.height + "px;border-radius:12px;overflow:hidden;z-index:130;pointer-events:none;background:rgba(255,255,255,.1);will-change:transform;transform:translate3d(0,0,0);backface-visibility:hidden";
     fly.innerHTML = imgSrc
       ? '<img src="' + esc(imgSrc) + '" alt="" style="width:100%;height:100%;object-fit:cover;display:block">'
       : '<span style="display:grid;place-items:center;width:100%;height:100%;color:rgba(255,255,255,.6)">' + NOTE_SVG + "</span>";
     document.body.appendChild(fly);
     target.style.visibility = "hidden";
     var dx = newRect.left - oldRect.left, dy = newRect.top - oldRect.top, sc = newRect.width / oldRect.width;
+    var done = false;
+    function finish() {
+      if (done) return; done = true;
+      target.style.visibility = "";
+      fly.remove();
+    }
+    fly.addEventListener("transitionend", finish, { once: true });
+    setTimeout(finish, 520);
     requestAnimationFrame(function () {
-      fly.style.transition = "transform .48s cubic-bezier(.32,.72,0,1), border-radius .48s cubic-bezier(.32,.72,0,1), box-shadow .48s ease";
-      fly.style.transformOrigin = "top left";
-      fly.style.transform = "translate(" + dx + "px," + dy + "px) scale(" + sc + ")";
-      fly.style.borderRadius = (M.npLyric ? 8 : 14) + "px";
-      fly.style.boxShadow = "0 6px 16px -8px rgba(0,0,0,.5)";
+      requestAnimationFrame(function () {
+        fly.style.transition = "transform .44s cubic-bezier(.32,.72,0,1)";
+        fly.style.transformOrigin = "top left";
+        fly.style.transform = "translate3d(" + dx + "px," + dy + "px,0) scale(" + sc + ")";
+      });
     });
-    setTimeout(function () { fly.remove(); target.style.visibility = ""; }, 540);
   }
   function paintNowLive() {
     if (!M.npOpen) return;
@@ -8687,7 +8828,9 @@ var Music = (function () {
     var seek = document.getElementById("npSeek");
     if (seek && !M.seeking) {
       if (dur > 0) seek.max = Math.round(dur);
-      seek.value = Math.round(dur ? Math.min(tm, dur) : 0);
+      var sv = Math.round(dur ? Math.min(tm, dur) : 0);
+      seek.value = sv;
+      seek.style.setProperty("--p", (dur > 0 ? Math.max(0, Math.min(100, sv / dur * 100)) : 0).toFixed(1) + "%");
     }
     var curEl = document.getElementById("npCur"); if (curEl) curEl.textContent = npFmt(tm);
     var remEl = document.getElementById("npRem"); if (remEl) remEl.textContent = "-" + npFmt(Math.max(0, dur - tm));
@@ -8733,8 +8876,9 @@ var Music = (function () {
     if (bar) bar.classList.toggle("searching", !!M.searchOpen);
     var row = document.getElementById("musicSearchRow");
     var btn = document.getElementById("musicSearchBtn");
-    if (row) row.hidden = !M.searchOpen;
-    if (btn) btn.hidden = !!M.searchOpen;
+    var showSearch = !M.list;
+    if (row) row.hidden = !(M.searchOpen && showSearch);
+    if (btn) btn.hidden = !showSearch || !!M.searchOpen;
     var topSt = document.getElementById("musicTopStatus");
     if (topSt) {
       topSt.textContent = !available() ? "" : (M.status === "authorized" ? (M.canPlay ? "已连接" : "未订阅") : M.status === "denied" ? "未开启" : "");
@@ -8975,6 +9119,7 @@ var Music = (function () {
     else h += homeHTML();
     sc.innerHTML = h;
     paintPlayer();
+    try { syncViewScroll(); } catch (e) {}
     if (!M.homeLoaded && !M.homeLoading) setTimeout(loadHome, 0);
   }
   function keepScrollRender(resetTop) {
@@ -9667,6 +9812,7 @@ var Music = (function () {
     /* 喜欢 */
     var favBtn = e.target.closest("[data-music-fav]");
     if (favBtn) {
+      heartPop(favBtn);
       var fv = toggleFav(favLookup(favBtn));
       toast(fv ? "已加入我的喜欢" : "已取消喜欢");
       return;
@@ -9775,6 +9921,7 @@ var Music = (function () {
         var c0 = currentSongObj();
         if (c0) { var on0 = toggleFav(c0); toast(on0 ? "已加入我的喜欢" : "已取消喜欢"); }
         M.npMore = false; renderNowPlaying();
+        setTimeout(function () { Array.prototype.forEach.call(document.querySelectorAll("[data-music-fav-now]"), heartPop); }, 0);
       } else if (ma === "copy") {
         var c1 = currentSongObj();
         if (c1) copyText(c1.title + (c1.artist ? " - " + c1.artist : ""));
@@ -9790,7 +9937,11 @@ var Music = (function () {
     if (M.npMore && !e.target.closest(".np-more-panel")) { M.npMore = false; renderNowPlaying(); return; }
     if (e.target.closest("[data-music-fav-now]")) {
       var cur = currentSongObj();
-      if (cur) { var on = toggleFav(cur); toast(on ? "已加入我的喜欢" : "已取消喜欢"); }
+      if (cur) {
+        var on = toggleFav(cur);
+        Array.prototype.forEach.call(document.querySelectorAll("[data-music-fav-now]"), heartPop);
+        toast(on ? "已加入我的喜欢" : "已取消喜欢");
+      }
       return;
     }
     var qRow = e.target.closest("[data-music-queue]");

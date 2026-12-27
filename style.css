@@ -3814,3 +3814,91 @@ html.native-shell .pg-np .np-topbtn, html.native-shell .pg-np .np-tool{visibilit
 
 /* 首页我的喜欢卡片行：上边对齐其他栏目 */
 .fav-row-home{margin-top:8px}
+
+/* ============================================================
+   v85：音乐滚动/搜索展开/爱心/正在播放平衡/歌词拖动进度/进度条填充
+        / 分段拖动/底栏按压/取消多余弹跳动画
+   ============================================================ */
+
+/* ---- 1. 取消冲突/多余动画 ---- */
+.sheet-wrap.on .sheet{animation:none !important}
+.sheet-body.sheet-swap{animation:none !important}
+#viewInner .card, #viewInner .plan-card, #viewInner .plan-row{animation:none !important}
+#viewInner .plan-row:nth-child(n){animation-delay:0s !important}
+.day-detail-wrap.detail-enter{opacity:1 !important; transform:none !important; transition:none !important}
+.view-inner.tab-in{animation:tabFade .16s ease both}
+@keyframes tabFade{from{opacity:.6} to{opacity:1}}
+
+/* ---- 2. 分段控件：可拖动滑块 / 更顺滑的滑动 ---- */
+.seg{touch-action:pan-y; -webkit-user-select:none; user-select:none}
+.seg-thumb{transition:transform .3s cubic-bezier(.22,1.02,.36,1)}
+.seg.dragging .seg-thumb{transition:none !important}
+.seg.dragging > button{transition:color .12s}
+
+/* ---- 3. 音乐页搜索：圆形按钮从右往左拉成搜索框；列表页隐藏搜索按钮 ---- */
+.music-toolbar{padding-right:calc(var(--gap) + 4px)}
+.music-toolbar.searching .music-searchrow{gap:0}
+.music-toolbar.searching .music-searchbox{
+  animation:searchBarGrow .4s cubic-bezier(.22,1.02,.36,1) both;
+  overflow:hidden; margin-right:0;
+}
+.music-toolbar.searching .music-cancel{
+  animation:searchCancelIn .4s cubic-bezier(.22,1.02,.36,1) both;
+  overflow:hidden; white-space:nowrap; padding:0 8px;
+}
+@keyframes searchBarGrow{
+  0%{flex:0 0 40px; width:40px; margin-left:auto; border-radius:20px; padding-left:12px; padding-right:9px}
+  58%{flex:0 0 calc(100% - 48px); width:calc(100% - 48px); margin-left:0; border-radius:20px; padding-left:12px; padding-right:10px}
+  100%{flex:1 1 auto; width:auto; margin-left:0; border-radius:20px; padding-left:12px; padding-right:10px}
+}
+@keyframes searchCancelIn{
+  0%,44%{opacity:0; width:0; padding:0; transform:translateX(12px)}
+  76%{opacity:.9; width:44px; padding:0 8px; transform:translateX(-2px)}
+  100%{opacity:1; width:44px; padding:0 8px; transform:none}
+}
+
+/* ---- 4. 爱心：标准心形 + 点击弹性 ---- */
+.music-fav, .np-like{transition:transform .22s cubic-bezier(.22,1.4,.36,1), color .22s ease}
+.music-fav svg, .np-like svg{overflow:visible; display:block}
+.music-fav.pop, .np-like.pop{animation:heartPop .46s cubic-bezier(.22,1.2,.36,1)}
+@keyframes heartPop{
+  0%{transform:scale(1)}
+  22%{transform:scale(.78)}
+  56%{transform:scale(1.3)}
+  78%{transform:scale(.94)}
+  100%{transform:scale(1)}
+}
+
+/* ---- 5. 正在播放页：重心居中 / 进度条白色填充 / 歌词上下滑动调进度 ---- */
+.pg-np:not(.lyrics-on) .np-scroll{
+  display:flex; flex-direction:column; justify-content:center;
+  padding-top:4px; padding-bottom:calc(84px + var(--safe-b)); overflow-y:auto;
+}
+.pg-np:not(.lyrics-on) .np-scroll > *{flex-shrink:0}
+.pg-np .np-art{width:min(68vw, 290px, 34vh); margin:4px auto 18px}
+.pg-np .np-progress input[type=range]{
+  background:linear-gradient(to right, #fff 0%, #fff var(--p, 0%), rgba(255,255,255,.26) var(--p, 0%));
+}
+.pg-np.lyrics-on .ly-body{
+  touch-action:none; -webkit-user-select:none; user-select:none; cursor:grab;
+}
+.pg-np.lyrics-on .ly-body.dragging{cursor:grabbing}
+.pg-np.lyrics-on .ly-body.dragging .ly-line{transition:none}
+
+/* ---- 6. 底部导航栏：按下缩小 → 回弹 ---- */
+#tabs button{
+  transition:transform .28s cubic-bezier(.22,1.5,.36,1), color .15s, background .2s, box-shadow .2s;
+}
+#tabs button:active{transform:none}
+#tabs button.press{transform:scale(.86); transition:transform .1s ease-out}
+#tabs button.tab-bounce{animation:tabPop .36s cubic-bezier(.22,1.25,.36,1)}
+@keyframes tabPop{0%{transform:scale(.86)} 52%{transform:scale(1.08)} 100%{transform:scale(1)}}
+
+@media (prefers-reduced-motion: reduce){
+  .music-toolbar.searching .music-searchbox, .music-toolbar.searching .music-cancel,
+  .music-fav.pop, .np-like.pop, #tabs button.tab-bounce, .view-inner.tab-in{animation:none !important}
+}
+
+/* v85 修正：搜索按钮右边距 / 正在播放重心微调 */
+.music-toolbar{margin:0 0 2px; padding-left:var(--gap); padding-right:calc(var(--gap) + 4px)}
+.pg-np:not(.lyrics-on) .np-scroll{padding-bottom:calc(62px + var(--safe-b))}
