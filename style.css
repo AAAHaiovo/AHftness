@@ -4525,3 +4525,19 @@ html[data-theme="dark"] .btn.end-armed{color:var(--red)} /* #FF453A 在 #1C1C1E 
 .music-fav{position:relative}
 .music-fav::after{content:""; position:absolute; inset:-3px; border-radius:50%}
 .mh-more,.music-cancel{color:var(--blue-d)}
+
+/* ============================================================
+   v110：体态 3D 加载层 / 失败层
+   - 加载层与失败层挂在 .ps-stage 上（不再放进会被 mount() 清空的 #posture3D）
+   - 失败层：原因 + 「重新加载」按钮；旋转圆环覆盖在 3D 区域中央
+   ============================================================ */
+.p3d-overlay{z-index:6; pointer-events:none}
+.p3d-fail{z-index:6; padding:0 28px; text-align:center; gap:6px; pointer-events:auto}
+.p3d-fail-ic{
+  width:40px; height:40px; border-radius:50%; display:grid; place-items:center;
+  background:var(--orange-t); color:var(--orange-ink); font-weight:800; font-size:18px; margin-bottom:2px;
+}
+.p3d-fail b{font-size:14px; color:var(--tx)}
+.p3d-fail-sub{font-size:12px; color:var(--tx2); line-height:1.55}
+.p3d-retry{margin-top:8px; height:36px; padding:0 18px; border-radius:18px; background:var(--tx); color:var(--bg); font-size:13px; font-weight:650}
+.p3d-retry:active{opacity:.8}

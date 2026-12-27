@@ -169,6 +169,14 @@ function initThree(container) {
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
   renderer.toneMappingExposure = 1.12;
   renderer.domElement.style.cssText = 'width:100%;height:100%;display:block;touch-action:none';
+  /* iOS 在内存吃紧时可能回收 WebGL 画布：交给调用方显示「正在恢复」，恢复后再刷新高亮 */
+  renderer.domElement.addEventListener('webglcontextlost', function (e) {
+    e.preventDefault();
+    if (S.onContextLost) S.onContextLost();
+  });
+  renderer.domElement.addEventListener('webglcontextrestored', function () {
+    if (S.onContextRestored) S.onContextRestored();
+  });
   container.appendChild(renderer.domElement);
   S.renderer = renderer;
 
@@ -231,16 +239,42 @@ function loadModels() {
   if (S.loadPromise) return S.loadPromise;
   S.loadPromise = new Promise((resolve, reject) => {
     const loader = new GLTFLoader();
+    const added = [];
+    let stallT = null, failed = false;
+    const clearStall = () => { if (stallT) { clearTimeout(stallT); stallT = null; } };
+    const fail = (err) => {
+      if (failed) return;
+      failed = true;
+      clearStall();
+      /* 回滚已经放进场景的半成品（例如肌肉到了、骨架失败），重试时才不会重复叠加 */
+      added.forEach((o) => { if (o.parent) o.parent.remove(o); });
+      S.muscleMeshes = [];
+      S.ground = null;
+      S.ready = false;
+      S.loadPromise = null;      /* 允许「重新加载」再次调用 loadModels() */
+      reject(err || new Error("load failed"));
+    };
+    const touch = () => {
+      clearStall();
+      /* 30 秒没有任何进度 = 网络卡死，别让加载转圈永远转下去 */
+      stallT = setTimeout(() => fail(new Error("timeout")), 30000);
+    };
+    const report = (p) => { if (failed) return; touch(); if (S.onProgress) S.onProgress(p); };
     const loadOne = (url, weight) => new Promise((res, rej) => {
-      loader.load(url, res, (ev) => {
+      touch();
+      loader.load(url, (g) => { if (failed) { rej(new Error("aborted")); return; } res(g); }, (ev) => {
+        if (failed) return;
+        touch();
         if (S.onProgress && ev && ev.total) {
           const base = weight === 1 ? 0 : 0.62;
-          S.onProgress(Math.min(1, base + (weight === 1 ? 0.62 : 0.38) * (ev.loaded / ev.total)));
+          report(Math.min(1, base + (weight === 1 ? 0.62 : 0.38) * (ev.loaded / ev.total)));
         }
       }, rej);
     });
-    const done = (p) => { if (S.onProgress) S.onProgress(p); };
+    touch();
+    report(0);
     loadOne('./3d/anatomy.glb', 1).then((gltf) => {
+      if (failed) return;
       const root = gltf.scene;
       root.rotation.x = -Math.PI / 2;
       root.updateMatrixWorld(true);
@@ -266,8 +300,10 @@ function loadModels() {
       });
       S.muscleMeshes = meshes;
       S.scene.add(root);
-      done(0.62);
+      added.push(root);
+      report(0.62);
       return loadOne('./3d/skeleton.glb', 2).then((skG) => {
+        if (failed) return;
         const sk = skG.scene;
         sk.rotation.x = -Math.PI / 2;
         sk.scale.setScalar(s);
@@ -278,13 +314,15 @@ function loadModels() {
         });
         sk.traverse((o) => { if (o.isMesh) { o.material = boneMat; o.renderOrder = 1; } });
         S.scene.add(sk);
-        done(1);
+        added.push(sk);
+        report(1);
+        clearStall();
         S.ready = true;
         if (S.report) applyHighlights(S.report);
         else updateGround(0.3);
         resolve(true);
       });
-    }).catch((e) => reject(e));
+    }).catch((e) => fail(e));
   });
   return S.loadPromise;
 }
@@ -309,6 +347,8 @@ const API = {
   mount(container, opts) {
     opts = opts || {};
     S.onProgress = opts.onProgress || null;
+    S.onContextLost = opts.onContextLost || null;
+    S.onContextRestored = opts.onContextRestored || null;
     if (S.mounted && S.container !== container) {
       /* 报告页重新打开：容器已重建，把已有画布重新挂到新容器上，不重复加载模型 */
       S.container = container;

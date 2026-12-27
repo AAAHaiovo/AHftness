@@ -1,16 +1,16 @@
 /* Service Worker —— 让 App 离线也能用
    策略：安装时把静态文件全部缓存；页面导航网络优先（更新更不容易卡），
    带版本号的静态文件缓存优先（离线仍能开）。 */
-var CACHE = "fitness-v109";
+var CACHE = "fitness-v110";
 var ASSETS = [
   "./",
   "./index.html",
-  "./style.css?v=109",
-  "./auth.js?v=109",
-  "./auth-ui.js?v=109",
-  "./app.js?v=109",
-  "./exercise-index.js?v=109",
-  "./body-paths.js?v=109",
+  "./style.css?v=110",
+  "./auth.js?v=110",
+  "./auth-ui.js?v=110",
+  "./app.js?v=110",
+  "./exercise-index.js?v=110",
+  "./body-paths.js?v=110",
   "./manifest.webmanifest",
   "./icons/icon-180.png",
   "./icons/icon-192.png",
@@ -46,8 +46,8 @@ self.addEventListener("install", function (e) {
       })).then(function () {
         /* App 壳是必须的。只要有一个没缓存成功，就不要激活新 SW、
            也不要删旧缓存 —— 否则断网/弱网时可能只剩一个空壳。 */
-        var critical = ["./", "./index.html", "./style.css?v=109", "./app.js?v=109",
-          "./exercise-index.js?v=109", "./body-paths.js?v=109"];
+        var critical = ["./", "./index.html", "./style.css?v=110", "./app.js?v=110",
+          "./exercise-index.js?v=110", "./body-paths.js?v=110"];
         return Promise.all(critical.map(function (u) { return c.match(u); })).then(function (hits) {
           for (var i = 0; i < hits.length; i++) if (!hits[i]) throw new Error("critical cache missing");
         });
@@ -69,6 +69,11 @@ self.addEventListener("fetch", function (e) {
   if (req.method !== "GET") return;
   var url = new URL(req.url);
   if (url.origin !== self.location.origin) return;
+
+  /* v110：3D 解剖模型（anatomy.glb 25MB + skeleton.glb 9.8MB）与 three.js 不走 SW ——
+     不在 Cache Storage 里 clone / 存大文件（iOS Safari 的配额与流式 clone 容易把大请求卡住），
+     直接交给浏览器网络 + HTTP 缓存。 */
+  if (url.pathname.indexOf("/3d/") >= 0) return;
 
   /* 以前这里有一条给 AI 大文件（tf.min.js + weights.bin，共 17.7MB）专用的分支。
      拍照识别已经去掉了，那两个文件不再用，分支一并删掉。

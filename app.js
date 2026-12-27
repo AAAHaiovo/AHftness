@@ -10509,21 +10509,68 @@ var Posture = (function () {
     var b = document.getElementById("psProgBar"); if (b) b.style.width = Math.round(P.progress * 100) + "%";
   }
 
-  /* ---------- 3D 模型 ---------- */
+  /* ---------- 3D 模型 ----------
+     v110：加载层 / 失败层挂在 .ps-stage 上，不放进 #posture3D ——
+     mount() 会先清空 #posture3D 再建画布，放在里面的「正在加载…」会被一起清掉，
+     手机上 35MB 模型下载的那段时间就是一片空白（之前看不到 3D 的直接原因之一）。
+     现在：加载全程有百分比进度；网络卡住 30 秒判超时；失败给原因 + 「重新加载」。 */
   function mount3D(report) {
     var box = document.getElementById("posture3D"); if (!box) return;
+    var stage = box.parentNode;
+    if (!stage) return;
+    var tok = (P._3dTok = (P._3dTok || 0) + 1);
+    function drop(id) { var el = document.getElementById(id); if (el && el.parentNode) el.parentNode.removeChild(el); }
+    function showFail(msg) {
+      if (tok !== P._3dTok) return;
+      drop("p3dOverlay"); drop("p3dFail");
+      var el = document.createElement("div");
+      el.className = "p3d-load p3d-fail"; el.id = "p3dFail";
+      el.innerHTML = '<span class="p3d-fail-ic" aria-hidden="true">!</span><b>3D 模型加载失败</b>' +
+        '<span class="p3d-fail-sub">' + esc(msg) + '</span>' +
+        '<button class="p3d-retry" data-posture-3dretry="1">重新加载</button>';
+      stage.appendChild(el);
+    }
     function start() {
-      if (!window.AHPosture3D) { box.innerHTML = '<div class="music-hint">3D 模型加载失败</div>'; return; }
-      box.innerHTML = '<div class="p3d-load"><span class="p3d-spin"></span><b id="p3dPct">正在加载 3D 解剖模型…</b></div>';
+      if (tok !== P._3dTok) return;
+      P._retry3d = start;
+      if (!window.AHPosture3D) { showFail("3D 模块没加载出来，请检查网络"); return; }
+      drop("p3dFail"); drop("p3dOverlay");
+      var ov = document.createElement("div");
+      ov.className = "p3d-load p3d-overlay"; ov.id = "p3dOverlay";
+      ov.innerHTML = '<span class="p3d-spin"></span><b id="p3dPct">正在加载 3D 解剖模型…</b>';
+      stage.appendChild(ov);
       window.AHPosture3D.mount(box, {
-        onProgress: function (p) { var el = document.getElementById("p3dPct"); if (el) el.textContent = "正在加载 3D 解剖模型 " + Math.round(p * 100) + "%"; }
+        onProgress: function (p) {
+          var el = document.getElementById("p3dPct"); if (!el) return;
+          el.textContent = p >= 1 ? "正在渲染 3D 模型…" : "正在加载 3D 解剖模型 " + Math.round(p * 100) + "%";
+        },
+        onContextLost: function () {
+          if (tok !== P._3dTok) return;
+          drop("p3dFail");
+          if (!document.getElementById("p3dOverlay")) {
+            var o = document.createElement("div"); o.className = "p3d-load p3d-overlay"; o.id = "p3dOverlay";
+            o.innerHTML = '<span class="p3d-spin"></span><b id="p3dPct">3D 画布被系统回收，正在恢复…</b>';
+            stage.appendChild(o);
+          }
+        },
+        onContextRestored: function () {
+          if (tok !== P._3dTok) return;
+          drop("p3dOverlay");
+          window.AHPosture3D.setReport(report);
+        }
       }).then(function () {
-        var el = document.getElementById("p3dPct"); if (el && el.parentNode) el.parentNode.remove();
+        if (tok !== P._3dTok) return;
+        drop("p3dOverlay"); drop("p3dFail");
         window.AHPosture3D.setReport(report);
-      }).catch(function () { box.innerHTML = '<div class="music-hint">3D 模型加载失败，请检查网络后重新分析</div>'; });
+      }).catch(function (e) {
+        var msg = "请检查网络后重试（首次需要下载约 35 MB 模型）";
+        if (navigator.onLine === false) msg = "现在处于离线状态 —— 3D 模型首次加载需要联网";
+        else if (e && e.message === "timeout") msg = "下载超时了，网络太慢或被中断，点下面重试";
+        showFail(msg);
+      });
     }
     if (window.AHPosture3D) start();
-    else import("./posture3d.js?v=109").then(start).catch(function () { box.innerHTML = '<div class="music-hint">3D 模块加载失败，请检查网络</div>'; });
+    else import("./posture3d.js?v=110").then(start).catch(function () { showFail("3D 模块加载失败，请检查网络"); });
   }
 
   /* ---------- 规则引擎 ---------- */
@@ -11014,6 +11061,7 @@ var Posture = (function () {
     if (e.target.closest("[data-posture-cloudcfg]")) { aiCfgSheet(); return; }
     if (e.target.closest("[data-posture-analyze]")) { analyze(); return; }
     if (e.target.closest("[data-posture-retry]")) { analyze(); return; }
+    if (e.target.closest("[data-posture-3dretry]")) { if (P._retry3d) P._retry3d(); return; }
     var vbtn = e.target.closest("[data-posture-view]");
     if (vbtn) {
       var v = vbtn.getAttribute("data-posture-view");
