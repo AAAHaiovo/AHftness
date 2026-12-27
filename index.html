@@ -34,7 +34,7 @@
 </script>
 
 <style id="ah-boot-bg">html,body{background:#F2F2F7}html[data-theme="dark"],html[data-theme="dark"] body{background:#000}</style>
-<link rel="stylesheet" href="style.css?v=86">
+<link rel="stylesheet" href="style.css?v=88">
 </head>
 <body>
 
@@ -99,6 +99,9 @@
 <!-- 正在播放（全屏详情，图二风格） -->
 <section id="pgNowPlaying" class="pg-np" aria-hidden="true"></section>
 
+<!-- AI 体态分析（全屏覆盖） -->
+<section id="postureRoot" class="posture-root" hidden aria-hidden="true"></section>
+
 <!-- 全局迷你播放器：训练时保持可用 -->
 <div id="musicMini" class="music-mini" hidden></div>
 
@@ -134,11 +137,11 @@
      window.AH_AUTH_BASE = "https://auth.example.com"; */
   window.AH_AUTH_BASE = "https://1509255877-jzq89ov4uq.ap-shanghai.tencentscf.com";
 </script>
-<script src="auth.js?v=86"></script>
-<script src="auth-ui.js?v=86"></script>
-<script src="exercise-index.js?v=86"></script>
-<script src="body-paths.js?v=86"></script>
-<script src="app.js?v=86"></script>
+<script src="auth.js?v=88"></script>
+<script src="auth-ui.js?v=88"></script>
+<script src="exercise-index.js?v=88"></script>
+<script src="body-paths.js?v=88"></script>
+<script src="app.js?v=88"></script>
 <script>
 /* 如果 9 秒还没画出 App（常见于旧 Service Worker 缓存了坏文件），
    不让它一直停在「正在加载」：给一个强制更新按钮。

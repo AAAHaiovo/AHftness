@@ -2874,6 +2874,12 @@ function weightHTML() {
 
 function photoHTML() {
   var h = "";
+  h += '<div class="posture-entry">' +
+    '<span class="pe-badge">✦ AI 新功能</span>' +
+    '<h3>AI 体态分析</h3>' +
+    '<p>选择正面、侧面、背面三张照片，生成骨骼 + 肌肉 3D 体态报告与改善方案。</p>' +
+    '<button class="pe-btn" data-act="postureOpen">开始体态分析 <span>›</span></button>' +
+  '</div>';
   h += '<div class="pad" style="padding-bottom:16px"><button class="btn" data-act="addPhoto">添加照片</button></div>';
   if (!D.photoMeta.length) {
     h += '<div class="empty"><div class="ic">📷</div><div class="t">还没有照片</div><div class="d">建议每月固定一天，同样光线、同样距离<br>拍正面 / 侧面 / 背面三张</div></div>';
@@ -3323,6 +3329,7 @@ document.addEventListener("click", function (e) {
     }
     case "delLog": delLog(t.getAttribute("data-d")); break;
     case "addWeight": weightSheet(); break;
+    case "postureOpen": Posture.open(); break;
     case "addMeasure": measureSheet(); break;
     case "measureTab": {
       var mv = t.getAttribute("data-v");
@@ -8106,7 +8113,7 @@ var Music = (function () {
         return !((s.id && String(x.id) === s.id) || (x.title === s.title && (x.artist || "") === (s.artist || "")));
       });
     } else {
-      favorites = [s].concat(favorites).slice(0, 200);
+      favorites = [s].concat(favorites).slice(0, 300);
     }
     saveLS("ah_music_fav", favorites);
     paintFavButtons();
@@ -9050,7 +9057,8 @@ var Music = (function () {
       fh += '<div class="fav-hero">' +
         '<span class="fav-hero-art">' + STAR_BIG + "</span>" +
         '<b class="fav-hero-title">我的喜欢</b>' +
-        '<span class="fav-hero-sub">' + (li.songs && li.songs.length ? li.songs.length + " 首歌曲 · 保存在本机" : "点歌曲旁的 ♡ 收藏到这里") + "</span>";
+        '<span class="fav-hero-sub">' + (li.songs && li.songs.length ? li.songs.length + " 首歌曲 · 保存在本机" : "点歌曲旁的 ♡ 收藏到这里") + "</span>" +
+        '<button class="fav-import-btn" data-music-import="1">从 Apple Music 导入</button>';
       if (li.songs && li.songs.length) {
         fh += '<div class="fav-hero-btns">' +
           '<button class="ml-round" data-music-shuffleall="1" aria-label="随机播放">' + S_SHUFFLE + "</button>" +
@@ -9736,6 +9744,42 @@ var Music = (function () {
     if (item) legacyPlayPreview(String(id));
     else lookupAndPreview(String(id));
   };
+  function openImportSheet() {
+    var h = '<div class="note keep" style="padding-bottom:10px">把 Apple Music「喜爱歌曲」歌单的分享链接粘贴进来，自动合并到「我的喜欢」，不会覆盖已有喜欢。</div>' +
+      '<div class="ami-box"><label for="amiLink">歌单链接</label><input id="amiLink" type="url" autocomplete="off" autocapitalize="off" placeholder="https://music.apple.com/cn/playlist/..."></div>' +
+      '<div class="ami-steps">① 打开 Apple Music →「资料库」→「喜爱歌曲」<br>② 点「···」→「分享歌单」→「拷贝链接」<br>③ 回到这里粘贴链接，点右上角「导入」</div>' +
+      '<div class="note keep">导入需要网络；如果提示链接无法访问，请确认歌单能通过分享链接打开，或稍后重试。</div>';
+    openSheet("从 Apple Music 导入", h, function () {
+      var el = document.getElementById("amiLink");
+      var raw = ((el && el.value) || "").trim();
+      var m = raw.match(/https?:\/\/[^\s"'<>]+/);
+      if (!m) { toast("请先粘贴歌单链接"); return "keep"; }
+      var url = m[0].replace("/library/playlist/", "/playlist/").replace(/\?.*$/, "");
+      closeSheet();
+      if (!available()) { toast("导入需要在 iPhone 的 AH Fitness App 中使用"); return "keep"; }
+      toast("正在读取歌单…");
+      call("listTracks", { url: url }).then(function (res) {
+        if (!res.ok || !res.data || !res.data.songs || !res.data.songs.length) {
+          toast("歌单读取失败：请确认链接可打开，或稍后重试");
+          return;
+        }
+        var added = 0, skipped = 0;
+        res.data.songs.map(normalizeSong).forEach(function (x) {
+          if (!x.title) return;
+          if (isFav(x)) { skipped++; return; }
+          favorites = [x].concat(favorites).slice(0, 300);
+          added++;
+        });
+        saveLS("ah_music_fav", favorites);
+        paintFavButtons();
+        if (M.list && M.list.type === "fav") { M.list.songs = favorites.slice(); keepScrollRender(); }
+        if (M.open && !M.searchOpen && !M.list) keepScrollRender();
+        toast("已导入 " + added + " 首" + (skipped ? "，跳过 " + skipped + " 首已存在" : ""));
+      });
+      return "keep";
+    }, "导入");
+    setTimeout(function () { var el = document.getElementById("amiLink"); if (el) el.focus(); }, 320);
+  }
   function view() {
     M.open = true;
     document.body.classList.add("in-music");
@@ -9786,7 +9830,7 @@ var Music = (function () {
       var s = normalizeSong(raw);
       if (!s.title) return;
       if (!isFav(s)) {
-        favorites = [s].concat(favorites).slice(0, 200);
+        favorites = [s].concat(favorites).slice(0, 300);
         added++;
       }
     });
@@ -9827,6 +9871,7 @@ var Music = (function () {
       render();
       return;
     }
+    if (e.target.closest("[data-music-import]")) { openImportSheet(); return; }
     /* Apple Music 编辑栏目卡片 */
     var curBtn = e.target.closest("[data-music-cur]");
     if (curBtn) {
@@ -10022,7 +10067,7 @@ var Music = (function () {
   });
   window.addEventListener("online", function () { if (M.open) refresh().then(getState); });
 
-  return { open: openPage, close: closePage, view: view, leave: leave, refresh: refresh, getState: getState, sfx: sfx, _state: M };
+  return { open: openPage, close: closePage, view: view, leave: leave, refresh: refresh, getState: getState, sfx: sfx, call: call, _state: M };
 })();
 /* 暴露给全局：beep()/tickSound() 在 Music 闭包外面，需要拿到 Music.sfx 走原生混音 */
 window.AHMusic = Music;
@@ -10043,6 +10088,806 @@ function viewMusic() {
     '<div id="musicBody"></div>' +
   "</div>";
 }
+
+
+/* ============================================================
+   AI 体态分析（三张照片 → 本机 Vision 关节点 → 规则引擎 → 3D 报告）
+   可选：在设置里填 API Key 后走云端视觉模型补充分析（OpenAI 兼容接口）
+   ============================================================ */
+var Posture = (function () {
+  var P = {
+    slots: { front: null, side: null, back: null },
+    urls: [], view: "select", report: null, progress: 0, progressText: "",
+    analyzing: false, error: "", cloud: false, mounted3d: false
+  };
+  var LABEL = { front: "正面", side: "侧面", back: "背面" };
+  var SLOT_KEYS = ["front", "side", "back"];
+
+  function rootEl() { return document.getElementById("postureRoot"); }
+  function isOpen() { var r = rootEl(); return !!(r && !r.hidden); }
+  function hasNative() { return !!(window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.music); }
+  function nativeCall(action, args) {
+    if (window.AHMusic && typeof window.AHMusic.call === "function") return window.AHMusic.call(action, args);
+    return Promise.resolve({ ok: false, error: "unsupported" });
+  }
+  function revokeUrls() {
+    P.urls.forEach(function (u) { try { URL.revokeObjectURL(u); } catch (e) {} });
+    P.urls = [];
+  }
+  function autoPick() {
+    SLOT_KEYS.forEach(function (k) {
+      if (P.slots[k]) return;
+      var list = (D.photoMeta || []).filter(function (p) { return p.pose === LABEL[k]; });
+      if (list.length) {
+        var last = list[list.length - 1];
+        P.slots[k] = { kind: "existing", id: last.id, pose: last.pose, date: last.date };
+      }
+    });
+  }
+  function slotBlob(slot) {
+    if (!slot) return Promise.resolve(null);
+    if (slot.kind === "existing") return Store.get("photo:" + slot.id);
+    return Promise.resolve(slot.blob || null);
+  }
+  function aiCfg() {
+    try { return JSON.parse(localStorage.getItem("ah_ai_cfg") || "{}") || {}; } catch (e) { return {}; }
+  }
+
+  function open() {
+    if (isOpen()) return;
+    autoPick();
+    var r = rootEl(); if (!r) return;
+    r.hidden = false; r.setAttribute("aria-hidden", "false");
+    document.body.classList.add("in-posture");
+    try { history.pushState({ posture: 1 }, "", location.href); } catch (e) {}
+    P.view = "select"; P.report = null; P.error = "";
+    render();
+  }
+  function close(fromPop) {
+    if (!isOpen()) return;
+    var r = rootEl();
+    r.hidden = true; r.setAttribute("aria-hidden", "true"); r.innerHTML = "";
+    document.body.classList.remove("in-posture");
+    revokeUrls();
+    if (window.AHPosture3D) { try { window.AHPosture3D.setActive(false); } catch (e) {} }
+    if (!fromPop && history.state && history.state.posture) {
+      P.closing = true;
+      try { history.back(); } catch (e) { P.closing = false; }
+    }
+  }
+  window.addEventListener("popstate", function () {
+    if (!isOpen()) return;
+    if (P.closing) { P.closing = false; return; }
+    close(true);
+  });
+
+  /* ---------- 照片选择 ---------- */
+  function openSlotChooser(key) {
+    var list = (D.photoMeta || []).slice().sort(function (a, b) { return a.date < b.date ? 1 : -1; });
+    var h = '<button class="ps-pick-new" data-pick-new="1">＋ 从相册 / 相机选择新照片</button>';
+    if (!list.length) h += '<div class="music-hint">还没有照片，先点上面选择新照片</div>';
+    else {
+      h += '<div class="ps-pick-grid">' + list.map(function (p) {
+        return '<button class="ps-pick-item" data-pick-id="' + esc(p.id) + '" data-pick-pose="' + esc(p.pose) + '">' +
+          '<span class="ps-pick-img" data-pick-thumb="' + esc(p.id) + '"></span>' +
+          '<i>' + esc(p.pose) + '</i><em>' + esc(String(p.date || "").slice(5)) + '</em></button>';
+      }).join("") + '</div>';
+    }
+    openSheet("选择" + LABEL[key] + "照片", h, null, "关闭");
+    var body = $("#sheetBody");
+    Array.prototype.forEach.call(body.querySelectorAll("[data-pick-thumb]"), function (el) {
+      var id = el.getAttribute("data-pick-thumb");
+      Store.get("photo:" + id).then(function (b) {
+        if (!b || !el.parentNode) return;
+        var u = URL.createObjectURL(b); P.urls.push(u);
+        var img = document.createElement("img"); img.src = u; img.alt = "";
+        el.appendChild(img);
+      });
+    });
+    body.onclick = function (e) {
+      var nb = e.target.closest("[data-pick-new]");
+      if (nb) {
+        closeSheet();
+        setTimeout(function () {
+          pickPhoto(function (file) {
+            compress(file, 1200, function (blob) {
+              P.slots[key] = { kind: "temp", blob: blob };
+              render();
+            });
+          });
+        }, 300);
+        return;
+      }
+      var it = e.target.closest("[data-pick-id]");
+      if (it) {
+        P.slots[key] = { kind: "existing", id: it.getAttribute("data-pick-id"), pose: it.getAttribute("data-pick-pose"), date: "" };
+        closeSheet(); render();
+      }
+    };
+  }
+
+  function aiCfgSheet() {
+    var c = aiCfg();
+    var h = '<div class="card">' +
+      '<div class="fld"><label for="aiKey">API Key</label><input id="aiKey" type="password" autocomplete="off" placeholder="sk-..." value="' + esc(c.key || "") + '"></div>' +
+      '<div class="fld"><label for="aiUrl">接口地址（OpenAI 兼容）</label><input id="aiUrl" type="url" autocomplete="off" value="' + esc(c.url || "https://api.openai.com/v1/chat/completions") + '"></div>' +
+      '<div class="fld"><label for="aiModel">模型名称</label><input id="aiModel" type="text" autocomplete="off" value="' + esc(c.model || "gpt-4o-mini") + '"></div>' +
+      '</div><div class="note keep">API Key 只保存在本机，用于调用你配置的云端视觉模型；不填时使用本机 Vision 分析（免费、照片不上传）。</div>';
+    openSheet("云端增强分析设置", h, function () {
+      var key = ($("#aiKey").value || "").trim();
+      if (!key) { toast("请填写 API Key"); return "keep"; }
+      var url = ($("#aiUrl").value || "").trim() || "https://api.openai.com/v1/chat/completions";
+      var model = ($("#aiModel").value || "").trim() || "gpt-4o-mini";
+      localStorage.setItem("ah_ai_cfg", JSON.stringify({ key: key, url: url, model: model }));
+      toast("云端分析设置已保存");
+      closeSheet();
+      if (isOpen()) { P.view = "select"; render(); }
+    }, "保存");
+  }
+
+  /* ---------- 页面渲染 ---------- */
+  function header(title, right) {
+    return '<header class="posture-top">' +
+      '<button class="posture-back" data-posture-close aria-label="返回">' +
+        '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M15 5l-7 7 7 7"/></svg>' +
+      '</button><b>' + esc(title) + '</b>' + (right || '<span class="posture-top-r"></span>') + '</header>';
+  }
+  function slotSVG(k) {
+    if (k === "side") return '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.4"><circle cx="12" cy="5.5" r="2.6"/><path d="M9 21v-5l-1-4c-.3-2 1.3-3.5 4-3.5s4.3 1.5 4 3.5l-1 4v5"/></svg>';
+    if (k === "back") return '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.4"><circle cx="12" cy="5.5" r="2.6"/><path d="M8 21v-5.5c0-2 1.5-3.5 4-3.5s4 1.5 4 3.5V21M12 12v9"/></svg>';
+    return '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.4"><circle cx="12" cy="5.5" r="2.6"/><path d="M8 21v-5.5c0-2 1.5-3.5 4-3.5s4 1.5 4 3.5V21M9.5 11l1-3.5L12 10l1.5-2.5 1 3.5"/></svg>';
+  }
+  function selectHTML() {
+    var n = SLOT_KEYS.filter(function (k) { return P.slots[k]; }).length;
+    var cfg = aiCfg();
+    var h = '<div class="posture-digit">1 / 2</div>';
+    h += '<div class="posture-tip">全身入镜、相机约与腰同高；穿贴身衣物，自然站立目视前方。已有照片可直接选择，也可以现拍。</div>';
+    h += '<div class="ps-slots">' + SLOT_KEYS.map(function (k) {
+      var s = P.slots[k];
+      return '<button class="ps-slot' + (s ? " has" : "") + '" data-posture-slot="' + k + '">' +
+        '<span class="ps-tag">' + LABEL[k] + '</span>' +
+        (s ? '<span class="ps-ok">✓</span>' : '') +
+        '<span class="ps-thumb" data-slot-thumb="' + k + '">' + (s ? '' : slotSVG(k)) + '</span>' +
+        '<span class="ps-slot-ft">' + (s ? '更换照片' : '选择照片') + '</span></button>';
+    }).join("") + '</div>';
+    h += '<div class="posture-sec-t">分析方式</div>';
+    h += '<button class="ps-mode' + (!P.cloud ? " on" : "") + '" data-posture-mode="local"><span class="ps-radio"></span><span><b>本机分析（推荐）</b><i>Vision 关节点 + 规则引擎，照片不上传、免费</i></span></button>';
+    h += '<button class="ps-mode' + (P.cloud ? " on" : "") + '" data-posture-mode="cloud"><span class="ps-radio"></span><span><b>云端增强分析' + (cfg.key ? ' · 已配置 API Key' : ' · 需 API Key') + '</b><i>OpenAI 兼容视觉模型，补充更细致描述</i></span></button>';
+    if (P.cloud && cfg.key) h += '<button class="ps-cfg-link" data-posture-cloudcfg="1">修改 API Key / 接口设置</button>';
+    h += '<div class="posture-cta"><button class="posture-btn" data-posture-analyze' + (n < 3 ? ' disabled' : '') + '>' + (n < 3 ? '请先选择 3 张照片（已选 ' + n + '）' : '开始分析（3 张）') + '</button></div>';
+    return h;
+  }
+  function analyzingHTML() {
+    return '<div class="ps-analyzing"><div class="ps-spin"></div>' +
+      '<b id="psProgText">' + esc(P.progressText || "正在分析…") + '</b>' +
+      '<div class="ps-progress"><i id="psProgBar" style="width:' + Math.round(P.progress * 100) + '%"></i></div>' +
+      '<span>正在本机提取人体关节点并计算体态角度，照片不会上传</span></div>';
+  }
+  function errorHTML() {
+    return '<div class="ps-error-view"><div class="ps-error-ic">!</div><b>分析未完成</b>' +
+      '<p>' + esc(P.error || "分析失败，请重试") + '</p>' +
+      '<div class="ps-error-btns"><button class="posture-btn sec" data-posture-backselect="1">返回重选照片</button>' +
+      '<button class="posture-btn" data-posture-retry="1">重新分析</button></div></div>';
+  }
+  function issueCardsHTML(report) {
+    return report.issues.map(function (it) {
+      var tags = "";
+      [["tight", "紧张"], ["weak", "薄弱"], ["inhib", "抑制"], ["attention", "需关注"]].forEach(function (pair) {
+        var arr = it.muscles && it.muscles[pair[0]];
+        if (!arr || !arr.length) return;
+        tags += '<span class="mtag ' + pair[0] + '">● ' + pair[1] + '：' + esc(arr.map(function (m) { return m.cn; }).join(" · ")) + '</span>';
+      });
+      var fix = "";
+      if (it.fixes) {
+        [["relax", "放松拉伸"], ["strength", "强化训练"], ["daily", "日常注意"]].forEach(function (p) {
+          if (it.fixes[p[0]]) fix += '<div><em>' + p[1] + '</em><span>' + esc(it.fixes[p[0]]) + '</span></div>';
+        });
+      }
+      var exs = (it.ex || []).map(function (name) {
+        return '<button class="ps-ex-row" data-posture-ex="' + esc(name) + '">▷ ' + esc(name) + ' 动作演示 <span>动作库 ›</span></button>';
+      }).join("");
+      return '<div class="ps-issue">' +
+        '<div class="ps-issue-top"><b>' + esc(it.title) + '</b><span class="ps-sev s' + it.sev + '">● ' + esc(it.sevLabel) + '</span></div>' +
+        '<div class="ps-measures">' + (it.metrics || []).map(function (m) { return '<span>' + esc(m.l) + ' ' + esc(m.v) + '</span>'; }).join("") + '</div>' +
+        '<p class="ps-desc">' + esc(it.desc) + '</p>' +
+        '<div class="ps-mtags">' + tags + '</div>' +
+        (fix ? '<div class="ps-fix">' + fix + '</div>' : "") +
+        exs + '</div>';
+    }).join("");
+  }
+  function reportHTML(report) {
+    var riskCls = report.score >= 92 ? "ok" : report.score >= 78 ? "mild" : report.score >= 60 ? "mid" : "high";
+    var ringColor = riskCls === "ok" ? "#34C759" : riskCls === "mild" ? "#A3D63E" : riskCls === "mid" ? "#FF9F0A" : "#FF5A3C";
+    var h = '<div class="ps-summary">' +
+      '<div class="ps-ring" style="background:conic-gradient(' + ringColor + ' 0 ' + report.score + '%, #ECECF1 ' + report.score + '% 100%)"><b>' + report.score + '<small>综合分</small></b></div>' +
+      '<div class="ps-sum-txt"><h3>' + esc(report.status) + '<em>' + (riskCls === "ok" ? "保持" : "可改善") + '</em></h3>' +
+      '<p>' + esc(report.summary) + '</p></div></div>';
+    // 3D 视窗：透明画布，只显示人体与脚下渐变圆盘
+    h += '<div class="ps-stage">' +
+      '<div class="ps-3d" id="posture3D"></div>' +
+      '<div class="ps-3d-top"><span class="ps-pill g">● 本机分析 · 隐私保护</span><span class="ps-pill r">骨骼 · 肌肉 3D</span></div>' +
+      '<div class="ps-3d-angles">' +
+        '<button data-posture-view="front" class="on">正面</button>' +
+        '<button data-posture-view="left">左侧面</button>' +
+        '<button data-posture-view="right">右侧面</button>' +
+        '<button data-posture-view="back">背面</button>' +
+        '<button data-posture-view="reset">360°</button></div>' +
+      '<div class="ps-3d-legend">' +
+        '<span><i class="c-tight"></i>紧张缩短 ' + report.counts.tight + '</span>' +
+        '<span><i class="c-weak"></i>拉长薄弱 ' + report.counts.weak + '</span>' +
+        '<span><i class="c-inhib"></i>抑制不活跃 ' + report.counts.inhib + '</span>' +
+        '<span><i class="c-att"></i>需关注 ' + report.counts.attention + '</span></div>' +
+    '</div>';
+    h += '<div class="ps-hint">拖动模型可 360° 旋转 · 双指缩放 · 点下方按钮切换视角</div>';
+    h += '<div class="ps-sec-h"><h2>主要问题</h2><span>按严重程度排序 · 共 ' + report.issues.length + ' 项</span></div>';
+    h += report.issues.length ? issueCardsHTML(report) : '<div class="ps-issue"><div class="ps-issue-top"><b>未发现明显体态问题</b><span class="ps-sev s0">● 良好</span></div><p class="ps-desc">三张照片的关节角度均在正常范围内，继续保持规律训练和良好坐姿。</p></div>';
+    if (report.cloud) {
+      h += '<div class="ps-sec-h"><h2>云端 AI 补充分析</h2><span>由你配置的云端模型生成</span></div>';
+      h += '<div class="ps-cloud card"><div class="card-pad">' +
+        (report.cloud.summary ? '<p class="ps-cloud-sum">' + esc(report.cloud.summary) + '</p>' : '') +
+        ((report.cloud.issues || []).map(function (ci) {
+          return '<div class="ps-cloud-item"><b>' + esc(ci.title || "") + '</b><p>' + esc(ci.description || "") + '</p>' +
+            (ci.fixes && ci.fixes.length ? '<ul>' + ci.fixes.map(function (x) { return '<li>' + esc(String(x)) + '</li>'; }).join("") + '</ul>' : '') + '</div>';
+        }).join("")) + '</div></div>';
+    } else if (report.cloudError) {
+      h += '<div class="music-note">云端增强分析失败：' + esc(report.cloudError) + '（已显示本机分析结果）</div>';
+    }
+    h += '<div class="ps-sec-h"><h2>弱项分析</h2><span>按肌肉状态分类</span></div>';
+    h += '<div class="ps-weak-grid">' + [["tight", "紧张缩短"], ["weak", "拉长薄弱"], ["inhib", "抑制不活跃"], ["attention", "需关注"]].map(function (pair) {
+      var arr = report.weak[pair[0]] || [];
+      return '<div class="ps-weak-item"><b><i class="legend-dot ' + (pair[0] === "attention" ? "c-att" : "c-" + pair[0]) + '"></i>' + pair[1] + '</b><span>' + (arr.length ? esc(arr.join("、")) : "无明显问题") + '</span></div>';
+    }).join("") + '</div>';
+    h += '<div class="ps-disc">结果基于照片体态筛查与关节角度估算（置信度约 ' + report.confidence + '%），受拍摄角度、衣物影响；仅供健身与体态改善参考，不构成医疗诊断。<br>3D 解剖数据：BodyParts3D © The Database Center for Life Science（CC BY-SA 2.1 JP）、Z-Anatomy（CC BY-SA 4.0）。</div>';
+    return h;
+  }
+  function render() {
+    var r = rootEl(); if (!r) return;
+    revokeUrls();
+    var title = P.view === "report" ? "体态评估报告" : P.view === "select" ? "选择体态照片" : P.view === "error" ? "分析未完成" : "正在分析";
+    var right = P.view === "report" ? '<button class="posture-top-act" data-posture-backselect="1">重新分析</button>' : '<span class="posture-top-r"></span>';
+    var body = "";
+    if (P.view === "select") body = selectHTML();
+    else if (P.view === "analyzing") body = analyzingHTML();
+    else if (P.view === "error") body = errorHTML();
+    else if (P.view === "report" && P.report) body = reportHTML(P.report);
+    r.innerHTML = '<div class="posture-page">' + header(title, right) + '<div class="posture-scroll">' + body + '</div></div>';
+    if (P.view === "select") paintSlotThumbs();
+    if (P.view === "report" && P.report) mount3D(P.report);
+  }
+  function paintSlotThumbs() {
+    SLOT_KEYS.forEach(function (k) {
+      var s = P.slots[k]; if (!s) return;
+      var el = rootEl().querySelector('[data-slot-thumb="' + k + '"]'); if (!el) return;
+      slotBlob(s).then(function (b) {
+        if (!b || !el.parentNode) return;
+        var u = URL.createObjectURL(b); P.urls.push(u);
+        var img = document.createElement("img"); img.src = u; img.alt = "";
+        el.innerHTML = ""; el.appendChild(img);
+      });
+    });
+  }
+  function updateAnalyzing() {
+    var t = document.getElementById("psProgText"); if (t) t.textContent = P.progressText || "正在分析…";
+    var b = document.getElementById("psProgBar"); if (b) b.style.width = Math.round(P.progress * 100) + "%";
+  }
+
+  /* ---------- 3D 模型 ---------- */
+  function mount3D(report) {
+    var box = document.getElementById("posture3D"); if (!box) return;
+    function start() {
+      if (!window.AHPosture3D) { box.innerHTML = '<div class="music-hint">3D 模型加载失败</div>'; return; }
+      box.innerHTML = '<div class="p3d-load"><span class="p3d-spin"></span><b id="p3dPct">正在加载 3D 解剖模型…</b></div>';
+      window.AHPosture3D.mount(box, {
+        onProgress: function (p) { var el = document.getElementById("p3dPct"); if (el) el.textContent = "正在加载 3D 解剖模型 " + Math.round(p * 100) + "%"; }
+      }).then(function () {
+        var el = document.getElementById("p3dPct"); if (el && el.parentNode) el.parentNode.remove();
+        window.AHPosture3D.setReport(report);
+      }).catch(function () { box.innerHTML = '<div class="music-hint">3D 模型加载失败，请检查网络后重新分析</div>'; });
+    }
+    if (window.AHPosture3D) start();
+    else import("./posture3d.js?v=88").then(start).catch(function () { box.innerHTML = '<div class="music-hint">3D 模块加载失败，请检查网络</div>'; });
+  }
+
+  /* ---------- 规则引擎 ---------- */
+  var MU = {
+    upperTrapL: { cn: "左侧上斜方肌", kw: "descending part of left trapezius" },
+    upperTrapR: { cn: "右侧上斜方肌", kw: "descending part of right trapezius" },
+    upperTrap: { cn: "上斜方肌", kw: "descending part of" },
+    midTrap: { cn: "中斜方肌", kw: "transverse part of" },
+    lowTrap: { cn: "下斜方肌", kw: "ascending part of" },
+    levator: { cn: "肩胛提肌", kw: "levator scapulae" },
+    scm: { cn: "胸锁乳突肌", kw: "sternocleidomastoid" },
+    subocc: { cn: "枕下肌群", kw: "rectus capitis posterior" },
+    neckFlex: { cn: "深层颈屈肌", kw: "longus colli" },
+    pecMaj: { cn: "胸大肌", kw: "pectoralis major" },
+    pecMin: { cn: "胸小肌", kw: "pectoralis minor" },
+    rhomboid: { cn: "菱形肌", kw: "rhomboid" },
+    serratus: { cn: "前锯肌", kw: "serratus anterior" },
+    psoas: { cn: "髂腰肌", kw: "psoas major" },
+    iliacus: { cn: "髂肌", kw: "iliacus" },
+    erector: { cn: "竖脊肌", kw: "longissimus thoracis" },
+    ql: { cn: "腰方肌", kw: "quadratus lumborum" },
+    gluteMax: { cn: "臀大肌", kw: "gluteus maximus" },
+    gluteMed: { cn: "臀中肌", kw: "gluteus medius" },
+    rectusAbs: { cn: "腹直肌", kw: "rectus abdominis" },
+    transAbs: { cn: "腹横肌", kw: "transversus abdominis" },
+    oblique: { cn: "腹斜肌", kw: "external oblique" },
+    adductor: { cn: "大腿内收肌", kw: "adductor" },
+    gastroc: { cn: "腓肠肌", kw: "gastrocnemius" },
+    hamstring: { cn: "腘绳肌", kw: "biceps femoris" },
+    rectusFem: { cn: "股直肌", kw: "rectus femoris" }
+  };
+  function mid(a, b) { return { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2, conf: Math.min(a.conf || 0, b.conf || 0) }; }
+  function dist(a, b) { return Math.hypot(a.x - b.x, a.y - b.y); }
+  function okP() { for (var i = 0; i < arguments.length; i++) if (!arguments[i]) return false; return true; }
+  function avgConf() {
+    var arr = Array.prototype.slice.call(arguments).filter(Boolean);
+    if (!arr.length) return 0.8;
+    return arr.reduce(function (a, p) { return a + (p.conf == null ? 0.8 : p.conf); }, 0) / arr.length;
+  }
+  function dedupeMuscles(arr) {
+    var seen = {}, out = [];
+    arr.forEach(function (m) { if (m && !seen[m.cn]) { seen[m.cn] = 1; out.push(m); } });
+    return out;
+  }
+  function issue(id, title, sev, view, metrics, desc, muscles, fixes, ex, conf) {
+    return {
+      id: id, title: title, sev: sev, sevLabel: sev === 1 ? "轻度" : sev === 2 ? "中度" : "偏高",
+      view: view, metrics: metrics || [], desc: desc,
+      muscles: {
+        tight: dedupeMuscles((muscles && muscles.tight) || []),
+        weak: dedupeMuscles((muscles && muscles.weak) || []),
+        inhib: dedupeMuscles((muscles && muscles.inhib) || []),
+        attention: dedupeMuscles((muscles && muscles.attention) || [])
+      },
+      fixes: fixes || {}, ex: ex || [], conf: conf || 0.8
+    };
+  }
+
+  function analyzeFront(j) {
+    var out = [];
+    var ls = j.leftShoulder, rs = j.rightShoulder, lh = j.leftHip, rh = j.rightHip;
+    var lk = j.leftKnee, rk = j.rightKnee, la = j.leftAnkle, ra = j.rightAnkle, neck = j.neck, nose = j.nose;
+    var le = j.leftEar, re = j.rightEar, lEye = j.leftEye, rEye = j.rightEye;
+    if (!okP(ls, rs, lh, rh)) return out;
+    var midHip = mid(lh, rh), midSh = mid(ls, rs);
+    var torso = dist(neck && okP(neck) ? neck : midSh, midHip) || dist(ls, rs) || 0.2;
+    var sw = Math.abs(ls.x - rs.x) || 0.15;
+    function cm(d) { return (d / torso * 50).toFixed(1) + " cm（估算）"; }
+    // 高低肩
+    var dyS = Math.abs(ls.y - rs.y), angS = Math.atan2(dyS, Math.max(1e-6, sw)) * 180 / Math.PI;
+    if (angS >= 2.5) {
+      var sevS = angS < 4.5 ? 1 : angS < 7 ? 2 : 3;
+      var hiL = ls.y < rs.y;
+      out.push(issue("shoulder_tilt", "高低肩", sevS, "front", [{ l: "肩线倾斜", v: angS.toFixed(1) + "°" }, { l: "双肩高度差", v: cm(dyS) }],
+        "左右肩高度不一致，" + (hiL ? "左" : "右") + "侧肩峰偏高。常见于单侧背包、惯用手发力不均或上斜方肌紧张。",
+        { tight: [hiL ? MU.upperTrapL : MU.upperTrapR, MU.levator], inhib: [MU.lowTrap, MU.rhomboid, MU.serratus] },
+        { relax: "放松较高一侧上斜方肌、肩胛提肌：每侧 30 秒 × 2 组", strength: "强化中下斜方肌：肩胛后缩、YTWL 12 次 × 3 组", daily: "少单肩背包，避免长期歪头看手机" },
+        ["YTWL 俯身抬臂", "肩胛骨后缩"], avgConf(ls, rs)));
+    }
+    // 骨盆侧倾
+    var dyH = Math.abs(lh.y - rh.y), angH = Math.atan2(dyH, Math.max(1e-6, Math.abs(lh.x - rh.x))) * 180 / Math.PI;
+    if (angH >= 2) {
+      var sevH = angH < 3.5 ? 1 : angH < 5.5 ? 2 : 3;
+      var hiHL = lh.y < rh.y;
+      out.push(issue("pelvic_tilt_lr", "骨盆侧倾", sevH, "front", [{ l: "骨盆倾斜", v: angH.toFixed(1) + "°" }, { l: "左右髋高度差", v: cm(dyH) }],
+        "两侧髋部高度不等，" + (hiHL ? "左" : "右") + "侧骨盆偏高，可能伴随单侧腰方肌紧张、对侧臀中肌无力。",
+        { tight: [hiHL ? MU.ql : MU.ql], weak: [hiHL ? MU.gluteMed : MU.gluteMed], attention: [MU.ql] },
+        { relax: "放松腰方肌与臀部外侧：每侧 30 秒 × 2 组", strength: "单腿臀桥、侧卧蚌式：12 次 × 3 组", daily: "避免跷二郎腿和重心长期压在一侧腿上" },
+        ["侧卧蚌式", "单腿臀桥"], avgConf(lh, rh)));
+    }
+    // 头颈偏斜 / 头部偏位
+    if (okP(le, re) || okP(lEye, rEye)) {
+      var a = okP(le, re) ? le : lEye, b = okP(le, re) ? re : rEye;
+      var angHead = Math.atan2(Math.abs(a.y - b.y), Math.max(1e-6, Math.abs(a.x - b.x))) * 180 / Math.PI;
+      if (angHead >= 2.2) {
+        var sevHe = angHead < 4 ? 1 : angHead < 6 ? 2 : 3;
+        out.push(issue("head_tilt", "头颈偏斜", sevHe, "front", [{ l: "头部侧倾", v: angHead.toFixed(1) + "°" }],
+          "头部相对肩线出现侧倾，常与一侧颈后肌群紧张、习惯性歪头有关。",
+          { tight: [MU.upperTrap, MU.levator, MU.subocc], weak: [MU.neckFlex] },
+          { relax: "放松颈后与上斜方肌：每侧 30 秒 × 2 组", strength: "收下巴训练 12 次 × 3 组", daily: "手机抬到视线高度，不要斜靠歪头" },
+          ["收下巴（Chin Tuck）"], avgConf(a, b)));
+      }
+    }
+    if (okP(nose, neck, ls, rs)) {
+      var shift = Math.abs(nose.x - midSh.x) / sw;
+      if (shift >= 0.07) {
+        var sevSh = shift < 0.12 ? 1 : shift < 0.18 ? 2 : 3;
+        out.push(issue("head_shift", "头部偏位", sevSh, "front", [{ l: "头部偏离中线", v: (shift * 100).toFixed(0) + "% 肩宽" }],
+          "头部重心偏离身体中线，常伴随单侧胸锁乳突肌、上斜方肌紧张。",
+          { tight: [MU.scm, MU.upperTrap], weak: [MU.neckFlex] },
+          { relax: "放松两侧胸锁乳突肌：每侧 30 秒 × 2 组", strength: "颈部正中位收下巴 12 次 × 3 组", daily: "坐姿保持鼻尖对准身体中线" },
+          ["收下巴（Chin Tuck）"], avgConf(nose, neck)));
+      }
+    }
+    // 膝内扣
+    if (okP(lh, lk, la) || okP(rh, rk, ra)) {
+      var dev = 0, side = "";
+      function kneeInward(hip, knee, ankle, sign) {
+        var leg = dist(hip, ankle) || 0.4;
+        var t = (knee.y - hip.y) / ((ankle.y - hip.y) || 1);
+        var lineX = hip.x + (ankle.x - hip.x) * t;
+        return (knee.x - lineX) * sign / leg;
+      }
+      var center = (lh.x + rh.x) / 2;
+      if (okP(lh, lk, la)) { var dl = kneeInward(lh, lk, la, lh.x < center ? 1 : -1); if (dl > dev) { dev = dl; side = "左"; } }
+      if (okP(rh, rk, ra)) { var dr = kneeInward(rh, rk, ra, rh.x < center ? 1 : -1); if (dr > dev) { dev = dr; side = side || "右"; } }
+      if (dev >= 0.032) {
+        var sevK = dev < 0.055 ? 1 : dev < 0.085 ? 2 : 3;
+        out.push(issue("knee_valgus", "膝内扣（X 型腿倾向）", sevK, "front", [{ l: "膝关节内偏", v: (dev * 100).toFixed(1) + "% 腿长" }],
+          "站立时膝关节向身体中线内扣（以" + (side || "单") + "侧更明显），常与大腿内收肌紧张、臀中肌无力有关。",
+          { tight: [MU.adductor], weak: [MU.gluteMed, MU.gluteMax] },
+          { relax: "泡沫轴放松大腿内侧：每侧 30 秒 × 2 组", strength: "蚌式开合、侧向弹力带行走：15 次 × 3 组", daily: "下蹲和走路时刻意让膝盖对准第二脚趾" },
+          ["侧卧蚌式", "弹力带侧向行走"], avgConf(lk, rk)));
+      }
+    }
+    // 身体重心偏移
+    if (okP(neck, lh, rh)) {
+      var wShift = Math.abs(midSh.x - midHip.x) / sw;
+      if (wShift >= 0.06) {
+        var sevW = wShift < 0.1 ? 1 : wShift < 0.15 ? 2 : 3;
+        var leftShift = midSh.x < midHip.x;
+        out.push(issue("weight_shift", "身体重心偏移", sevW, "front", [{ l: "上身偏移", v: (wShift * 100).toFixed(0) + "% 肩宽" }],
+          "上身重心偏向" + (leftShift ? "左" : "右") + "侧，可能伴随骨盆侧移与单侧腰肌紧张。",
+          { tight: [leftShift ? MU.ql : MU.ql], weak: [MU.gluteMed, MU.transAbs] },
+          { relax: "放松腰侧肌群：每侧 30 秒 × 2 组", strength: "侧桥、死虫：12 次 × 3 组", daily: "站立时双脚均匀受力，避免长期单腿站立" },
+          ["死虫（Dead Bug）", "侧桥"], avgConf(neck, lh, rh)));
+      }
+    }
+    return out;
+  }
+
+  function analyzeSide(j) {
+    var out = [];
+    var ls = j.leftShoulder, rs = j.rightShoulder, lh = j.leftHip, rh = j.rightHip;
+    var lk = j.leftKnee, rk = j.rightKnee, la = j.leftAnkle, ra = j.rightAnkle, neck = j.neck, nose = j.nose;
+    var ear = j.leftEar || j.rightEar || j.rightEye || j.leftEye;
+    var sh = ls && rs ? mid(ls, rs) : (ls || rs);
+    var hipM = lh && rh ? mid(lh, rh) : (lh || rh);
+    var kneeM = lk && rk ? mid(lk, rk) : (lk || rk);
+    var ankM = la && ra ? mid(la, ra) : (la || ra);
+    if (!okP(sh, hipM, ankM)) return out;
+    var fwd = 1;
+    if (okP(nose, neck)) fwd = (nose.x - neck.x) >= 0 ? 1 : -1;
+    else if (okP(ear, sh)) fwd = (ear.x - sh.x) >= 0 ? 1 : -1;
+    var torso = dist(neck || sh, hipM) || 0.2;
+    function cm(d) { return (Math.abs(d) / torso * 50).toFixed(1) + " cm（估算）"; }
+    // 头前伸
+    if (okP(ear, sh)) {
+      var dx = (ear.x - sh.x) * fwd;
+      var dy = Math.abs(ear.y - sh.y) || 0.1;
+      var ratio = dx / torso;
+      var angle = Math.atan2(dx, dy) * 180 / Math.PI;
+      if (ratio >= 0.045 && angle >= 8) {
+        var sevF = ratio < 0.095 && angle < 18 ? 1 : (ratio < 0.15 && angle < 26 ? 2 : 3);
+        out.push(issue("forward_head", "头前伸（探颈）", sevF, "side", [{ l: "耳垂–肩峰水平距", v: cm(dx) }, { l: "头前伸角", v: angle.toFixed(0) + "°" }],
+          "侧面看耳垂明显位于肩峰前方，常伴随颈后肌群紧张与深层颈屈肌无力，久坐看屏幕会加重。",
+          { tight: [MU.upperTrap, MU.scm, MU.subocc], weak: [MU.neckFlex] },
+          { relax: "胸锁乳突肌、上斜方肌、枕下肌群：每侧 30 秒 × 2 组", strength: "收下巴（Chin Tuck）：12 次 × 3 组，保持 3 秒", daily: "屏幕抬高到视线水平，每 45 分钟起身活动" },
+          ["收下巴（Chin Tuck）", "靠墙收下巴"], avgConf(ear, sh)));
+      }
+    }
+    // 圆肩
+    var shFwd = (sh.x - hipM.x) * fwd / torso;
+    if (shFwd >= 0.03) {
+      var sevR = shFwd < 0.065 ? 1 : shFwd < 0.1 ? 2 : 3;
+      out.push(issue("rounded_shoulder", "圆肩（肩胛前引）", sevR, "side", [{ l: "肩峰相对髋部前移", v: cm(shFwd * torso) }],
+        "肩峰相对躯干中线前移，胸大肌、胸小肌紧张把肩胛骨向前拉，中下斜方肌与菱形肌被拉长无力，视觉上显背厚。",
+        { tight: [MU.pecMaj, MU.pecMin], inhib: [MU.rhomboid, MU.midTrap, MU.lowTrap, MU.serratus] },
+        { relax: "门框胸肌拉伸、胸小肌滚揉：每侧 40 秒 × 2 组", strength: "面拉（Face Pull）、YTWL 俯身抬臂：15 次 × 3 组", daily: "坐姿别含胸，键盘鼠标放低、肘部有支撑" },
+        ["面拉（Face Pull）", "门框胸肌拉伸"], avgConf(sh, hipM)));
+    }
+    // 骨盆前倾倾向
+    var tH = (ankM.y - hipM.y) / ((ankM.y - sh.y) || 1);
+    var lineXH = sh.x + (ankM.x - sh.x) * tH;
+    var hipFwd = (hipM.x - lineXH) * fwd / torso;
+    if (hipFwd >= 0.03) {
+      var sevP = hipFwd < 0.06 ? 1 : hipFwd < 0.1 ? 2 : 3;
+      var tiltDeg = Math.min(26, 6 + hipFwd * 95);
+      out.push(issue("anterior_pelvic", "骨盆前倾倾向", sevP, "side", [{ l: "骨盆倾斜", v: tiltDeg.toFixed(0) + "°（估算）" }, { l: "髋部前移", v: cm(hipFwd * torso) }],
+        "髋部相对肩踝连线前移，髋屈肌与竖脊肌偏紧，臀大肌与腹部深层肌群参与不足，久坐人群常见；可能伴随小腹前凸的体态外观。",
+        { tight: [MU.psoas, MU.iliacus, MU.erector], weak: [MU.gluteMax, MU.gluteMed, MU.rectusAbs, MU.transAbs], attention: [MU.erector] },
+        { relax: "弓步髋屈肌拉伸、婴儿式放松腰背：每侧 30 秒 × 2 组", strength: "臀桥、死虫（Dead Bug）：12 次 × 3 组", daily: "久坐每小时起身，收紧小腹不要塌腰" },
+        ["臀桥", "死虫（Dead Bug）", "弓步髋屈肌拉伸"], avgConf(sh, hipM, ankM)));
+    }
+    // 膝超伸
+    if (okP(hipM, kneeM, ankM)) {
+      var leg = dist(hipM, ankM) || 0.4;
+      var tK = (kneeM.y - hipM.y) / ((ankM.y - hipM.y) || 1);
+      var lineXK = hipM.x + (ankM.x - hipM.x) * tK;
+      var kDev = (kneeM.x - lineXK) * fwd / leg;
+      if (kDev <= -0.025) {
+        var kAbs = Math.abs(kDev);
+        var sevK = kAbs < 0.05 ? 1 : kAbs < 0.075 ? 2 : 3;
+        out.push(issue("knee_hyper", "膝超伸", sevK, "side", [{ l: "膝关节后移", v: (kAbs * 100).toFixed(1) + "% 腿长" }],
+          "站立时膝关节向后顶超过中立位，常与股四头肌/小腿后侧紧张、腘绳肌力量不足有关，久站容易膝前不适。",
+          { tight: [MU.gastroc, MU.rectusFem], weak: [MU.hamstring, MU.gluteMax] },
+          { relax: "放松小腿腓肠肌与股直肌：每侧 30 秒 × 2 组", strength: "俯卧腿弯举、靠墙静蹲（膝盖不锁死）：12 次 × 3 组", daily: "站立时膝盖保持微屈不锁死，重心均匀放在全脚掌" },
+          ["俯卧腿弯举", "靠墙静蹲"], avgConf(kneeM, ankM)));
+      }
+    }
+    return out;
+  }
+
+  function analyzeBack(j) {
+    var out = [];
+    var ls = j.leftShoulder, rs = j.rightShoulder, lh = j.leftHip, rh = j.rightHip;
+    var neck = j.neck, la = j.leftAnkle, ra = j.rightAnkle;
+    if (!okP(ls, rs, lh, rh)) return out;
+    var midSh = mid(ls, rs), midHip = mid(lh, rh);
+    var sw = Math.abs(ls.x - rs.x) || 0.15;
+    var torso = dist(neck || midSh, midHip) || 0.2;
+    function cm(d) { return (d / torso * 50).toFixed(1) + " cm（估算）"; }
+    var dyS = Math.abs(ls.y - rs.y), angS = Math.atan2(dyS, Math.max(1e-6, sw)) * 180 / Math.PI;
+    if (angS >= 2.5) {
+      var sevS = angS < 4.5 ? 1 : angS < 7 ? 2 : 3;
+      var hiL = ls.y < rs.y;
+      out.push(issue("shoulder_tilt", "高低肩", sevS, "back", [{ l: "背面肩线倾斜", v: angS.toFixed(1) + "°" }, { l: "双肩高度差", v: cm(dyS) }],
+        "背面看左右肩胛高度不一致，" + (hiL ? "左" : "右") + "侧肩部偏高，常见于单侧用力习惯或上斜方肌紧张。",
+        { tight: [hiL ? MU.upperTrapL : MU.upperTrapR, MU.levator], inhib: [MU.lowTrap, MU.rhomboid, MU.serratus] },
+        { relax: "放松较高一侧上斜方肌、肩胛提肌：每侧 30 秒 × 2 组", strength: "强化中下斜方肌：肩胛后缩、YTWL 12 次 × 3 组", daily: "少单肩背包，避免长期歪头看手机" },
+        ["YTWL 俯身抬臂"], avgConf(ls, rs)));
+    }
+    var dyH = Math.abs(lh.y - rh.y), angH = Math.atan2(dyH, Math.max(1e-6, Math.abs(lh.x - rh.x))) * 180 / Math.PI;
+    if (angH >= 2) {
+      var sevH = angH < 3.5 ? 1 : angH < 5.5 ? 2 : 3;
+      out.push(issue("pelvic_tilt_lr", "骨盆侧倾", sevH, "back", [{ l: "背面骨盆倾斜", v: angH.toFixed(1) + "°" }],
+        "背面看两侧髋部不等高，可能伴随单侧腰方肌紧张、对侧臀中肌无力。",
+        { tight: [MU.ql], weak: [MU.gluteMed], attention: [MU.ql] },
+        { relax: "放松腰方肌与臀部外侧：每侧 30 秒 × 2 组", strength: "侧卧蚌式、单腿臀桥：12 次 × 3 组", daily: "避免跷二郎腿和重心长期压在一侧腿上" },
+        ["侧卧蚌式", "单腿臀桥"], avgConf(lh, rh)));
+    }
+    var midDev = Math.abs(midSh.x - midHip.x) / sw;
+    if (midDev >= 0.05) {
+      var sevM = midDev < 0.09 ? 1 : midDev < 0.14 ? 2 : 3;
+      var leftD = midSh.x < midHip.x;
+      out.push(issue("spine_midline", "脊柱中线偏移（侧弯倾向筛查）", sevM, "back", [{ l: "肩髋中线偏移", v: (midDev * 100).toFixed(0) + "% 肩宽" }],
+        "背面看肩部中点与髋部中点不在同一垂线上，躯干向" + (leftD ? "左" : "右") + "偏移。照片筛查只能提示倾向，不能代替医学诊断；如伴随腰背疼痛或不对称加重请咨询医生。",
+        { attention: [MU.erector, MU.ql], tight: [leftD ? MU.ql : MU.ql] },
+        { relax: "放松腰背紧张侧：猫牛式 10 次 × 2 组", strength: "鸟狗式、侧桥 10 次 × 3 组", daily: "避免长期单侧受力，睡姿与坐姿保持居中" },
+        ["鸟狗式", "猫牛式"], avgConf(ls, rs, lh, rh)));
+    }
+    if (okP(la, ra)) {
+      var anMid = mid(la, ra);
+      var shift = Math.abs(midSh.x - anMid.x) / sw;
+      if (shift >= 0.07) {
+        var sevW = shift < 0.11 ? 1 : shift < 0.16 ? 2 : 3;
+        out.push(issue("weight_shift", "身体重心偏移", sevW, "back", [{ l: "上身相对脚跟偏移", v: (shift * 100).toFixed(0) + "% 肩宽" }],
+          "背面看上身重心偏离双脚中线，常与单腿站立习惯、骨盆侧移有关。",
+          { tight: [MU.ql], weak: [MU.gluteMed, MU.transAbs] },
+          { relax: "放松腰侧肌群：每侧 30 秒 × 2 组", strength: "死虫、侧桥：12 次 × 3 组", daily: "站立时双脚均匀受力" },
+          ["死虫（Dead Bug）"], avgConf(ls, rs, la, ra)));
+      }
+    }
+    return out;
+  }
+
+  function mergeIssues(lists) {
+    var map = {}, order = [];
+    lists.forEach(function (arr) {
+      arr.forEach(function (it) {
+        if (!map[it.id]) {
+          map[it.id] = JSON.parse(JSON.stringify(it));
+          map[it.id].views = [it.view];
+          order.push(it.id);
+          return;
+        }
+        var cur = map[it.id];
+        if (it.sev > cur.sev) { cur.sev = it.sev; cur.sevLabel = it.sevLabel; cur.desc = it.desc; cur.conf = Math.max(cur.conf, it.conf); }
+        cur.metrics = cur.metrics.concat((it.metrics || []).map(function (m) { return { l: (it.view === "front" ? "正面·" : it.view === "back" ? "背面·" : "侧面·") + m.l, v: m.v }; }));
+        ["tight", "weak", "inhib", "attention"].forEach(function (st) {
+          cur.muscles[st] = dedupeMuscles((cur.muscles[st] || []).concat(((it.muscles || {})[st]) || []));
+        });
+        cur.ex = Array.from(new Set((cur.ex || []).concat(it.ex || [])));
+        if (cur.views.indexOf(it.view) < 0) cur.views.push(it.view);
+      });
+    });
+    return order.map(function (id) { return map[id]; }).sort(function (a, b) { return b.sev - a.sev; });
+  }
+
+  function buildReport(byPose) {
+    var front = byPose.front ? analyzeFront(byPose.front) : [];
+    var side = byPose.side ? analyzeSide(byPose.side) : [];
+    var back = byPose.back ? analyzeBack(byPose.back) : [];
+    var issues = mergeIssues([front, side, back]);
+    var penalty = issues.reduce(function (a, it) { return a + (it.sev === 1 ? 4 : it.sev === 2 ? 9 : 15); }, 0);
+    var score = clamp(98 - penalty, 35, 98);
+    var status = score >= 92 ? "体态良好" : score >= 78 ? "轻度体态偏差" : score >= 60 ? "中度体态偏差" : "较明显体态偏差";
+    var severity = clamp((96 - score) / 52, 0.04, 1);
+    var highlights = { tight: [], weak: [], inhib: [], attention: [] };
+    var weak = { tight: [], weak: [], inhib: [], attention: [] };
+    var counts = { tight: 0, weak: 0, inhib: 0, attention: 0 };
+    issues.forEach(function (it) {
+      ["tight", "weak", "inhib", "attention"].forEach(function (st) {
+        (it.muscles[st] || []).forEach(function (m) {
+          if (m.kw && highlights[st].indexOf(m.kw) < 0) highlights[st].push(m.kw);
+          if (weak[st].indexOf(m.cn) < 0) weak[st].push(m.cn);
+        });
+      });
+    });
+    ["tight", "weak", "inhib", "attention"].forEach(function (st) { counts[st] = highlights[st].length; });
+    var tags = issues.slice(0, 4).map(function (it) { return it.title.replace(/（.*?）/g, ""); });
+    var top = issues.slice(0, 2);
+    var advice = "";
+    if (top.length) {
+      advice = "建议优先：" + top.map(function (it) {
+        var f = it.fixes || {};
+        return (f.relax ? "放松 " + (it.muscles.tight[0] ? it.muscles.tight[0].cn : "紧张肌群") : "") + (f.strength ? "，强化 " + ((it.muscles.weak[0] || it.muscles.inhib[0] || {}).cn || "薄弱肌群") : "");
+      }).join("；") + "。";
+    }
+    var conf = 0.85;
+    Object.keys(byPose).forEach(function (k) {
+      var js = byPose[k] || {};
+      var vals = Object.keys(js).map(function (n) { return js[n].conf || 0.8; });
+      if (vals.length) conf = Math.min(conf, vals.reduce(function (a, b) { return a + b; }, 0) / vals.length);
+    });
+    var summary = (issues.length ? "发现 " + issues.length + " 项需要关注的体态问题：" + tags.join(" · ") + "。" : "三张照片的关节角度均在正常范围内。") + advice;
+    return {
+      score: Math.round(score), status: status, severity: severity, summary: summary, tags: tags,
+      issues: issues, weak: weak, highlights: highlights, counts: counts,
+      confidence: Math.round(clamp(conf * 100, 65, 96)), cloud: null, cloudError: ""
+    };
+  }
+
+  /* ---------- 云端增强（可选） ---------- */
+  function maybeCloud(report, byPose, dataUrls) {
+    var cfg = aiCfg();
+    if (!P.cloud || !cfg.key || !hasNative()) return Promise.resolve(report);
+    var prompt = "你是一名运动康复与体态评估专家。请根据提供的正面、侧面、背面三张体态照片，输出严格 JSON（不要 markdown）：" +
+      '{"summary":"总体评估与优先改善方向(80字内)","issues":[{"title":"问题名称","severity":"轻度|中度|偏高","description":"原因与影响(60字内)","fixes":["具体改善动作或习惯1","2"]}]}。' +
+      "只描述能从照片观察到的体态问题（如头前伸、圆肩、高低肩、骨盆前倾、膝内扣等），最多 6 项，不要做医疗诊断。";
+    P.progressText = "云端 AI 正在补充分析…";
+    return nativeCall("aiPosture", {
+      url: cfg.url, apiKey: cfg.key, model: cfg.model, prompt: prompt, images: dataUrls
+    }).then(function (res) {
+      if (!res.ok || !res.data || !res.data.text) {
+        report.cloudError = (res && res.error) || "云端分析失败";
+        return report;
+      }
+      var txt = String(res.data.text || "").trim().replace(/^```(?:json)?/i, "").replace(/```$/, "").trim();
+      try {
+        var j = JSON.parse(txt);
+        if (j && (j.summary || (j.issues && j.issues.length))) {
+          report.cloud = {
+            summary: j.summary || "",
+            issues: (j.issues || []).slice(0, 8).map(function (x) {
+              return { title: x.title || "", description: x.description || "", fixes: Array.isArray(x.fixes) ? x.fixes.slice(0, 4) : [] };
+            })
+          };
+        }
+      } catch (e) { report.cloudError = "云端返回格式无法解析"; }
+      return report;
+    }).catch(function (e) {
+      report.cloudError = "云端分析请求失败";
+      return report;
+    });
+  }
+
+  /* ---------- 分析流程 ---------- */
+  function poseErrText(code) {
+    if (code === "no_body") return "没有识别到完整人体，请用全身照并在光线充足处重拍";
+    if (code === "bad_image") return "照片无法读取，请重新选择";
+    if (code === "vision_failed") return "本机识别失败，请重试";
+    if (code === "timeout") return "识别超时，请重试";
+    return code || "识别失败";
+  }
+  function analyze() {
+    if (SLOT_KEYS.some(function (k) { return !P.slots[k]; })) { toast("请先选择正面、侧面、背面三张照片"); return; }
+    if (!hasNative()) {
+      P.error = "本机体态识别需要在 iPhone 的 AH Fitness App 中使用；也可以点「云端增强分析」配置 API Key 后使用云端分析。";
+      P.view = "error"; render(); return;
+    }
+    P.analyzing = true; P.view = "analyzing"; P.progress = 0; P.progressText = "正在准备照片…"; P.error = "";
+    render();
+    var byPose = {}, dataUrls = {}, done = 0, chain = Promise.resolve();
+    SLOT_KEYS.forEach(function (k) {
+      chain = chain.then(function () {
+        P.progressText = "正在分析" + LABEL[k] + "照片…"; updateAnalyzing();
+        return slotBlob(P.slots[k]).then(function (blob) {
+          if (!blob) throw new Error(LABEL[k] + "照片读取失败，请重新选择");
+          return blobToDataURL(blob);
+        }).then(function (dataUrl) {
+          dataUrls[k] = dataUrl;
+          return nativeCall("analyzePose", { image: dataUrl, pose: k }).then(function (res) {
+            if (!res.ok || !res.data || !res.data.joints) {
+              throw new Error(LABEL[k] + "照片：" + poseErrText(res.error || (res.data && res.data.error)));
+            }
+            byPose[k] = res.data.joints;
+            done++; P.progress = done / 3; updateAnalyzing();
+          });
+        });
+      });
+    });
+    chain.then(function () {
+      var report = buildReport(byPose);
+      P.progressText = "正在生成 3D 报告…"; updateAnalyzing();
+      return maybeCloud(report, byPose, SLOT_KEYS.map(function (k) { return dataUrls[k]; })).then(function (finalReport) {
+        P.analyzing = false; P.report = finalReport; P.view = "report";
+        render();
+      });
+    }).catch(function (err) {
+      P.analyzing = false; P.view = "error";
+      P.error = (err && err.message) || "分析失败，请重试";
+      render();
+    });
+  }
+
+  var EX_ALIAS = {
+    "面拉": "反向飞鸟", "面拉（Face Pull）": "反向飞鸟",
+    "YTWL 俯身抬臂": "俯身划船", "肩胛骨后缩": "俯身划船", "YTWL": "俯身划船",
+    "门框胸肌拉伸": "胸肌拉伸", "胸肌拉伸": "胸肌拉伸",
+    "靠墙静蹲": "静蹲", "俯卧腿弯举": "腿弯举", "弓步髋屈肌拉伸": "髋屈肌和股四头肌拉伸",
+    "侧桥": "侧平板", "猫牛式": "猫式翻越", "侧卧蚌式": "侧卧", "单腿臀桥": "臀桥",
+    "臀桥": "臀桥", "死虫（Dead Bug）": "死虫", "死虫": "死虫"
+  };
+  function openExerciseByName(name) {
+    var list = window.EX_INDEX || [];
+    var raw = String(name || "").trim();
+    var q = EX_ALIAS[raw] || raw.replace(/（.*?）/g, "").trim();
+    function find(term) {
+      term = String(term || "").trim();
+      if (!term) return null;
+      return list.filter(function (r) { return r.z && r.z.indexOf(term) >= 0; })[0] ||
+             list.filter(function (r) { return r.n && r.n.toLowerCase().indexOf(term.toLowerCase()) >= 0; })[0] || null;
+    }
+    var rec = find(q);
+    if (!rec) {
+      var parts = q.split(/[\s()（）]+/).filter(Boolean);
+      for (var i = 0; i < parts.length && !rec; i++) rec = find(parts[i]);
+    }
+    if (rec) { libExInfoSheet(rec); return; }
+    /* 动作库里没有同名动作：给一个内置动作指导，避免点了没反应 */
+    var guide = {
+      "收下巴（Chin Tuck）": "靠墙站立或坐直，眼睛平视；下巴水平向后收（像挤出双下巴），保持 3 秒后放松。12 次 × 3 组，动作要慢，不要低头。",
+      "靠墙收下巴": "后脑勺、上背、臀部贴墙站立，下巴水平向后收，保持 5 秒。10 次 × 3 组，感受颈前深层发力。",
+      "弹力带侧向行走": "弹力带套在膝盖上方或脚踝，微蹲保持膝盖对准脚尖，向一侧横向迈步 10–15 步再返回。15 步 × 3 组。",
+      "鸟狗式": "四点跪姿，收紧核心；同时伸直对侧手臂和腿，保持躯干不晃 3 秒后还原。每侧 10 次 × 3 组。",
+      "侧卧蚌式": "侧卧屈膝、双脚并拢，骨盆保持稳定，上方膝盖向上打开再缓慢合拢。每侧 15 次 × 3 组。",
+      "弓步髋屈肌拉伸": "单膝跪地呈弓步，收紧臀部、骨盆微微后倾，身体重心前移感受后侧大腿根拉伸。每侧 30 秒 × 2 组。"
+    };
+    var txt = guide[raw] || ("这是体态改善建议动作：" + raw + "。请保持动作缓慢可控，配合呼吸，感受目标肌群发力；如出现疼痛请停止。");
+    var h = '<div class="card"><div class="card-pad"><h3 style="margin:0 0 8px;font-size:18px">' + esc(raw) + '</h3>' +
+      '<p style="margin:0;font-size:14px;line-height:1.75;color:var(--tx2)">' + esc(txt) + '</p></div></div>' +
+      '<div class="note keep" style="margin-top:10px">该动作暂未收录在动作库 GIF 中，可到「计划 → 动作库」搜索相似动作查看演示。</div>';
+    openSheet("动作指导", h, null, "关闭");
+  }
+
+  /* ---------- 事件 ---------- */
+  document.addEventListener("click", function (e) {
+    if (!isOpen()) return;
+    var root = rootEl();
+    if (!root.contains(e.target)) return;
+    if (e.target.closest("[data-posture-close]")) { close(false); return; }
+    if (e.target.closest("[data-posture-backselect]")) {
+      if (window.AHPosture3D) { try { window.AHPosture3D.setActive(false); } catch (err) {} }
+      P.view = "select"; render(); return;
+    }
+    var slotBtn = e.target.closest("[data-posture-slot]");
+    if (slotBtn) { openSlotChooser(slotBtn.getAttribute("data-posture-slot")); return; }
+    var modeBtn = e.target.closest("[data-posture-mode]");
+    if (modeBtn) {
+      var m = modeBtn.getAttribute("data-posture-mode");
+      P.cloud = m === "cloud";
+      if (P.cloud && !aiCfg().key) { aiCfgSheet(); return; }
+      render(); return;
+    }
+    if (e.target.closest("[data-posture-cloudcfg]")) { aiCfgSheet(); return; }
+    if (e.target.closest("[data-posture-analyze]")) { analyze(); return; }
+    if (e.target.closest("[data-posture-retry]")) { analyze(); return; }
+    var vbtn = e.target.closest("[data-posture-view]");
+    if (vbtn) {
+      var v = vbtn.getAttribute("data-posture-view");
+      var wrap = vbtn.parentNode;
+      Array.prototype.forEach.call(wrap.children, function (b) { b.classList.toggle("on", b === vbtn || (v === "reset" && b === wrap.children[0])); });
+      if (window.AHPosture3D) window.AHPosture3D.setView(v);
+      return;
+    }
+    var exBtn = e.target.closest("[data-posture-ex]");
+    if (exBtn) { openExerciseByName(exBtn.getAttribute("data-posture-ex")); return; }
+  });
+
+  return { open: open, close: close, _state: P };
+})();
 
 $("#restPlus").addEventListener("click", function () { Rest.add(30); });
 $("#restSkip").addEventListener("click", function () { Rest.stop(); });
