@@ -4541,3 +4541,6 @@ html[data-theme="dark"] .btn.end-armed{color:var(--red)} /* #FF453A 在 #1C1C1E 
 .p3d-fail-sub{font-size:12px; color:var(--tx2); line-height:1.55}
 .p3d-retry{margin-top:8px; height:36px; padding:0 18px; border-radius:18px; background:var(--tx); color:var(--bg); font-size:13px; font-weight:650}
 .p3d-retry:active{opacity:.8}
+
+/* v112：照片删除的「再点一次确认」态（窄 ✕ 变红底文字胶囊） */
+.ph .del.arm{width:auto; padding:0 9px; height:26px; border-radius:13px; background:var(--red); font-size:11px; font-weight:650}

@@ -9,6 +9,7 @@
 import * as THREE from './3d/three.module.js';
 import { GLTFLoader } from './3d/GLTFLoader.js';
 import { OrbitControls } from './3d/OrbitControls.js';
+import { DRACOLoader } from './3d/DRACOLoader.js';
 
 const STATE_COLORS = {
   tight: 0xFF3B30,
@@ -206,7 +207,15 @@ function initThree(container) {
   controls.rotateSpeed = 0.85;
   controls.zoomSpeed = 0.8;
   controls.update();
+  controls.enableZoom = true;
   S.controls = controls;
+
+  /* 双指缩放模型时别让整页跟着缩放：画布上的多指触摸 / Safari 手势事件就地拦掉（OrbitControls 仍收到 pointer 事件） */
+  const stopPinch = (e) => { if (e.touches && e.touches.length > 1 && e.cancelable) e.preventDefault(); };
+  container.addEventListener('touchstart', stopPinch, { passive: false });
+  container.addEventListener('touchmove', stopPinch, { passive: false });
+  container.addEventListener('gesturestart', (e) => e.preventDefault(), { passive: false });
+  container.addEventListener('gesturechange', (e) => e.preventDefault(), { passive: false });
 
   if (window.ResizeObserver) {
     S.ro = new ResizeObserver(() => {
@@ -235,10 +244,75 @@ function animate() {
   S.renderer.render(S.scene, S.camera);
 }
 
+/* ---------- 模型文件：流式下载（带进度）+ 本机缓存（IndexedDB） ----------
+   v111：模型已减面（anatomy 约 1.5MB / skeleton 约 0.25MB，原 25MB + 9.8MB），首次下载很快；
+   下载后存进同一个 IndexedDB（fitness-app / kv），以后打开直接从本机取，离线也能看。 */
+const GLB_CACHE = { anatomy: 'glb:anatomy:4', skeleton: 'glb:skeleton:4' };
+function idbOpen() {
+  return new Promise((res) => {
+    try {
+      const r = indexedDB.open('fitness-app', 1);
+      r.onupgradeneeded = () => { if (!r.result.objectStoreNames.contains('kv')) r.result.createObjectStore('kv'); };
+      r.onsuccess = () => res(r.result);
+      r.onerror = () => res(null);
+    } catch (e) { res(null); }
+  });
+}
+function cacheGet(key) {
+  return idbOpen().then((db) => {
+    if (!db) return null;
+    return new Promise((res) => {
+      try {
+        const g = db.transaction('kv', 'readonly').objectStore('kv').get(key);
+        g.onsuccess = () => { const v = g.result; res(v && v.byteLength ? v : null); };
+        g.onerror = () => res(null);
+      } catch (e) { res(null); }
+    });
+  }).catch(() => null);
+}
+function cachePut(key, buf) {
+  idbOpen().then((db) => {
+    if (!db) return;
+    try { db.transaction('kv', 'readwrite').objectStore('kv').put(buf, key); } catch (e) {}
+  }).catch(() => {});
+}
+function fetchBuffer(url, onProg) {
+  return fetch(url, { cache: 'force-cache' }).then((res) => {
+    if (!res.ok) throw new Error('HTTP ' + res.status);
+    const total = parseInt(res.headers.get('content-length') || '0', 10) || 0;
+    if (!res.body || !res.body.getReader) {
+      return res.arrayBuffer().then((b) => { if (onProg) onProg(1); return b; });
+    }
+    const reader = res.body.getReader();
+    const chunks = [];
+    let loaded = 0;
+    function pump() {
+      return reader.read().then((r) => {
+        if (r.done) {
+          const out = new Uint8Array(loaded);
+          let off = 0;
+          for (let i = 0; i < chunks.length; i++) { out.set(chunks[i], off); off += chunks[i].length; }
+          return out.buffer;
+        }
+        chunks.push(r.value); loaded += r.value.length;
+        if (onProg) onProg(total ? Math.min(1, loaded / total) : 0);
+        return pump();
+      });
+    }
+    return pump();
+  });
+}
+
 function loadModels() {
   if (S.loadPromise) return S.loadPromise;
   S.loadPromise = new Promise((resolve, reject) => {
     const loader = new GLTFLoader();
+    /* Draco 压缩的 GLB（解码器放在 ./3d/draco/，不走外网 CDN） */
+    if (!S.draco) {
+      S.draco = new DRACOLoader();
+      S.draco.setDecoderPath('./3d/draco/');
+    }
+    loader.setDRACOLoader(S.draco);
     const added = [];
     let stallT = null, failed = false;
     const clearStall = () => { if (stallT) { clearTimeout(stallT); stallT = null; } };
@@ -260,20 +334,24 @@ function loadModels() {
       stallT = setTimeout(() => fail(new Error("timeout")), 30000);
     };
     const report = (p) => { if (failed) return; touch(); if (S.onProgress) S.onProgress(p); };
-    const loadOne = (url, weight) => new Promise((res, rej) => {
+    const loadOne = (url, weight, cacheKey) => new Promise((res, rej) => {
       touch();
-      loader.load(url, (g) => { if (failed) { rej(new Error("aborted")); return; } res(g); }, (ev) => {
-        if (failed) return;
-        touch();
-        if (S.onProgress && ev && ev.total) {
-          const base = weight === 1 ? 0 : 0.62;
-          report(Math.min(1, base + (weight === 1 ? 0.62 : 0.38) * (ev.loaded / ev.total)));
-        }
-      }, rej);
+      const base = weight === 1 ? 0 : 0.62;
+      const span = weight === 1 ? 0.62 : 0.38;
+      const onProg = (k) => { if (!failed) report(Math.min(1, base + span * k)); };
+      cacheGet(cacheKey).then((cached) => {
+        if (failed) { rej(new Error("aborted")); return null; }
+        if (cached) { onProg(1); return cached; }
+        return fetchBuffer(url, onProg).then((buf) => { if (buf && buf.byteLength) cachePut(cacheKey, buf); return buf; });
+      }).then((buf) => {
+        if (failed) { rej(new Error("aborted")); return; }
+        if (!buf || !buf.byteLength) { rej(new Error("empty")); return; }
+        loader.parse(buf, '', (g) => { if (failed) rej(new Error("aborted")); else res(g); }, (e) => rej(e || new Error("parse failed")));
+      }).catch((e) => rej(e));
     });
     touch();
     report(0);
-    loadOne('./3d/anatomy.glb', 1).then((gltf) => {
+    loadOne('./3d/anatomy.glb', 1, GLB_CACHE.anatomy).then((gltf) => {
       if (failed) return;
       const root = gltf.scene;
       root.rotation.x = -Math.PI / 2;
@@ -302,7 +380,7 @@ function loadModels() {
       S.scene.add(root);
       added.push(root);
       report(0.62);
-      return loadOne('./3d/skeleton.glb', 2).then((skG) => {
+      return loadOne('./3d/skeleton.glb', 2, GLB_CACHE.skeleton).then((skG) => {
         if (failed) return;
         const sk = skG.scene;
         sk.rotation.x = -Math.PI / 2;

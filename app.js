@@ -2935,7 +2935,7 @@ function photoHTML() {
     h += '<div class="ph-grid">';
     arr.sort(function (a, b) { return a.date < b.date ? 1 : -1; }).forEach(function (p) {
       h += '<div class="ph" data-act="viewPhoto" data-id="' + p.id + '"><div class="ph-wait ld">加载中</div>' +
-        '<button class="del" data-act="delPhoto" data-id="' + p.id + '">✕</button>' +
+        '<button class="del" data-act="delPhoto" data-id="' + p.id + '" aria-label="删除照片">✕</button>' +
         '<span class="lb">' + esc(p.pose) + "</span></div>";
     });
     h += "</div>";
@@ -7224,16 +7224,54 @@ function dataURLtoBlob(u) {
   while (n--) arr[n] = b.charCodeAt(n);
   return new Blob([arr], { type: m });
 }
+/* v112：App 的 WKWebView 里原生 confirm() 会被吞掉（点了没反应）——
+   照片删除、删除某天训练记录都改成页内「再点一次确认」，3.5 秒不点自动收回。 */
+var photoDelArmId = null, photoDelArmT = null;
+function photoDelPaint() {
+  Array.prototype.forEach.call(document.querySelectorAll(".ph .del[data-id]"), function (b) {
+    var on = b.getAttribute("data-id") === photoDelArmId;
+    b.classList.toggle("arm", on);
+    b.textContent = on ? "再点一次删除" : "✕";
+    b.setAttribute("aria-label", on ? "再点一次删除这张照片" : "删除照片");
+  });
+}
 function delPhoto(id) {
-  if (!confirm("删掉这张照片？删了就找不回来了。")) return;
+  if (photoDelArmId !== id) {
+    photoDelArmId = id;
+    clearTimeout(photoDelArmT);
+    photoDelArmT = setTimeout(function () { photoDelArmId = null; photoDelPaint(); }, 3500);
+    photoDelPaint();
+    toast("再点一次删除这张照片");
+    return;
+  }
+  clearTimeout(photoDelArmT);
+  photoDelArmId = null;
   Store.del("photo:" + id).then(function () {
     D.photoMeta = D.photoMeta.filter(function (p) { return p.id !== id; });
     save("photoMeta"); render();
+    toast("已删除照片");
+  });
+}
+var logDelArmDate = null, logDelArmT = null;
+function logDelPaint() {
+  Array.prototype.forEach.call(document.querySelectorAll('[data-act="delLog"]'), function (b) {
+    var on = b.getAttribute("data-d") === logDelArmDate;
+    b.textContent = on ? "再点一次确认删除" : "删除这天的记录";
   });
 }
 function delLog(date) {
-  if (!confirm("删除 " + date + " 的训练记录？")) return;
+  if (logDelArmDate !== date) {
+    logDelArmDate = date;
+    clearTimeout(logDelArmT);
+    logDelArmT = setTimeout(function () { logDelArmDate = null; logDelPaint(); }, 3500);
+    logDelPaint();
+    toast("再点一次删除 " + date + " 的记录");
+    return;
+  }
+  clearTimeout(logDelArmT);
+  logDelArmDate = null;
   delete D.logs[date]; save("logs"); render();
+  toast("已删除这天的记录");
 }
 
 function settingsSheet(fromDiet, only) {
@@ -10350,7 +10388,8 @@ var Posture = (function () {
       '<div class="fld"><label for="aiKey">API Key</label><input id="aiKey" type="password" autocomplete="off" placeholder="sk-..." value="' + esc(c.key || "") + '"></div>' +
       '<div class="fld"><label for="aiUrl">接口地址（OpenAI 兼容）</label><input id="aiUrl" type="url" autocomplete="off" value="' + esc(c.url || "https://api.openai.com/v1/chat/completions") + '"></div>' +
       '<div class="fld"><label for="aiModel">模型名称</label><input id="aiModel" type="text" autocomplete="off" value="' + esc(c.model || "gpt-4o-mini") + '"></div>' +
-      '</div><div class="note keep">API Key 只保存在本机，用于调用你配置的云端视觉模型；不填时使用本机 Vision 分析（免费、照片不上传）。</div>';
+      '</div><div class="note keep">API Key 只保存在本机，用于调用你配置的云端视觉模型；不填时使用本机 Vision 分析（免费、照片不上传）。<br>' +
+      '接口地址要填完整的 /chat/completions 地址；国内网络一般连不上 api.openai.com，可换国内可访问的 OpenAI 兼容视觉模型（如通义千问兼容模式 qwen-vl、智谱 glm-4v、豆包视觉、硅基流动上的 Qwen-VL）。模型必须支持图片输入。</div>';
     openSheet("云端增强分析设置", h, function () {
       var key = ($("#aiKey").value || "").trim();
       if (!key) { toast("请填写 API Key"); return "keep"; }
@@ -10570,7 +10609,7 @@ var Posture = (function () {
       });
     }
     if (window.AHPosture3D) start();
-    else import("./posture3d.js?v=110").then(start).catch(function () { showFail("3D 模块加载失败，请检查网络"); });
+    else import("./posture3d.js?v=112").then(start).catch(function () { showFail("3D 模块加载失败，请检查网络"); });
   }
 
   /* ---------- 规则引擎 ---------- */
@@ -10915,6 +10954,56 @@ var Posture = (function () {
   }
 
   /* ---------- 云端增强（可选） ---------- */
+  /* v111：云端图片先缩到 768px JPEG（每张约 60–100KB）——传得快、token 少、模型也更稳；
+     原图只给本机 Vision 用。 */
+  function cloudImage(dataUrl) {
+    return new Promise(function (res) {
+      try {
+        var img = new Image();
+        img.onload = function () {
+          try {
+            var max = 768, w = img.naturalWidth || img.width, h = img.naturalHeight || img.height;
+            if (!w || !h) { res(dataUrl); return; }
+            var sc = Math.min(1, max / Math.max(w, h));
+            var c = document.createElement("canvas");
+            c.width = Math.max(1, Math.round(w * sc)); c.height = Math.max(1, Math.round(h * sc));
+            c.getContext("2d").drawImage(img, 0, 0, c.width, c.height);
+            var out = c.toDataURL("image/jpeg", 0.72);
+            res(out && out.length > 1000 ? out : dataUrl);
+          } catch (e) { res(dataUrl); }
+        };
+        img.onerror = function () { res(dataUrl); };
+        img.src = dataUrl;
+      } catch (e) { res(dataUrl); }
+    });
+  }
+  /* 模型有时会在 JSON 外面包 ```json 或说一句废话：先去掉围栏，再退一步截取第一个 { 到最后一个 } */
+  function extractJson(txt) {
+    var t = String(txt || "").trim().replace(/^```(?:json)?/i, "").replace(/```\s*$/i, "").trim();
+    try { return JSON.parse(t); } catch (e) {}
+    var i = t.indexOf("{"), j = t.lastIndexOf("}");
+    if (i >= 0 && j > i) { try { return JSON.parse(t.slice(i, j + 1)); } catch (e2) {} }
+    return null;
+  }
+  /* 把原生 / 接口返回的原始错误翻译成能照着改的一句话 */
+  function cloudErrText(err) {
+    var raw = String(err == null ? "" : err).trim();
+    if (!raw) return "云端分析失败";
+    var low = raw.toLowerCase();
+    if (low === "bad_config") return "接口地址或 API Key 没填对";
+    if (low === "bad_request") return "请求组装失败，请检查接口地址";
+    if (low === "cloud_failed") return "云端没有返回内容";
+    if (/timed?\s?out|超时|-1001/.test(low)) return "请求超时（模型响应太慢）——换更快的视觉小模型，或稍后再试";
+    if (/could not connect|could not be found|cannot find host|network connection was lost|not connected|offline|dns|hostname|已断开|无法找到|未能找到|internet connection appears to be offline|-1003|-1004|-1005|-1009/.test(low))
+      return "连不上接口地址 —— 国内网络通常访问不了 api.openai.com；请换成国内可访问的 OpenAI 兼容视觉接口（如通义千问兼容模式、智谱 glm-4v、豆包视觉、硅基流动 Qwen-VL）";
+    if (/\b401\b|invalid.*api.?key|incorrect api key|unauthorized|authentication|令牌|api key/.test(low) && /invalid|incorrect|unauthorized|authentication|无效|错误|missing|expired|401/.test(low)) return "API Key 无效、过期或没带对（401）";
+    if (/\b403\b|forbidden|permission|not have access|未开通|无权/.test(low)) return "没有权限调用这个模型（403），确认账号已开通该模型";
+    if (/\b404\b|model.*not.*found|does not exist|invalid.*model|not exist|model_not_found/.test(low)) return "接口地址或模型名称不对（404），检查地址结尾是否为 /chat/completions、模型名是否拼对";
+    if (/\b429\b|insufficient|quota|rate.?limit|too many requests|余额|quota|billing|欠费/.test(low)) return "额度不足或请求太频繁（429）";
+    if (/not support|unsupported|does not support|图文|vision|image_url|multimodal/.test(low) && /image|vision|multimodal|unsupported|not support|不支持|invalid/.test(low))
+      return "这个模型不支持图片输入 —— 请换成视觉模型（如 gpt-4o-mini / qwen-vl-max / glm-4v / 豆包视觉）";
+    return raw.length > 90 ? raw.slice(0, 88) + "…" : raw;
+  }
   function maybeCloud(report, byPose, dataUrls) {
     var cfg = aiCfg();
     if (!P.cloud || !cfg.key || !hasNative()) return Promise.resolve(report);
@@ -10922,28 +11011,29 @@ var Posture = (function () {
       '{"summary":"总体评估与优先改善方向(80字内)","issues":[{"title":"问题名称","severity":"轻度|中度|偏高","description":"原因与影响(60字内)","fixes":["具体改善动作或习惯1","2"]}]}。' +
       "只描述能从照片观察到的体态问题（如头前伸、圆肩、高低肩、骨盆前倾、膝内扣等），最多 6 项，不要做医疗诊断。";
     P.progressText = "云端 AI 正在补充分析…";
-    return nativeCall("aiPosture", {
-      url: cfg.url, apiKey: cfg.key, model: cfg.model, prompt: prompt, images: dataUrls
+    return Promise.all((dataUrls || []).map(function (u) { return u ? cloudImage(u) : Promise.resolve(u); })).then(function (small) {
+      return nativeCall("aiPosture", {
+        url: cfg.url, apiKey: cfg.key, model: cfg.model, prompt: prompt, images: small
+      });
     }).then(function (res) {
       if (!res.ok || !res.data || !res.data.text) {
-        report.cloudError = (res && res.error) || "云端分析失败";
+        report.cloudError = cloudErrText(res && res.error);
         return report;
       }
-      var txt = String(res.data.text || "").trim().replace(/^```(?:json)?/i, "").replace(/```$/, "").trim();
-      try {
-        var j = JSON.parse(txt);
-        if (j && (j.summary || (j.issues && j.issues.length))) {
-          report.cloud = {
-            summary: j.summary || "",
-            issues: (j.issues || []).slice(0, 8).map(function (x) {
-              return { title: x.title || "", description: x.description || "", fixes: Array.isArray(x.fixes) ? x.fixes.slice(0, 4) : [] };
-            })
-          };
-        }
-      } catch (e) { report.cloudError = "云端返回格式无法解析"; }
+      var j = extractJson(res.data.text);
+      if (j && (j.summary || (j.issues && j.issues.length))) {
+        report.cloud = {
+          summary: j.summary || "",
+          issues: (j.issues || []).slice(0, 8).map(function (x) {
+            return { title: x.title || "", description: x.description || "", fixes: Array.isArray(x.fixes) ? x.fixes.slice(0, 4) : [] };
+          })
+        };
+      } else {
+        report.cloudError = "云端返回的内容不是预期格式（模型没按 JSON 回答）——可换一个更会遵循指令的视觉模型再试";
+      }
       return report;
     }).catch(function (e) {
-      report.cloudError = "云端分析请求失败";
+      report.cloudError = cloudErrText(e && e.message) === "云端分析失败" ? "云端分析请求失败" : cloudErrText(e && e.message);
       return report;
     });
   }
