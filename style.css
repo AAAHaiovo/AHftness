@@ -3902,3 +3902,45 @@ html.native-shell .pg-np .np-topbtn, html.native-shell .pg-np .np-tool{visibilit
 /* v85 修正：搜索按钮右边距 / 正在播放重心微调 */
 .music-toolbar{margin:0 0 2px; padding-left:var(--gap); padding-right:calc(var(--gap) + 4px)}
 .pg-np:not(.lyrics-on) .np-scroll{padding-bottom:calc(62px + var(--safe-b))}
+
+/* ============================================================
+   v86：搜索栏不吸顶 / 搜索展开无回弹 / 迷你播放器减薄 / 计划饮食切换过渡
+   ============================================================ */
+
+/* 1. 音乐搜索栏不再吸顶（随页面滚走），搜索按钮也不再固定 */
+.music-toolbar{
+  position:static; top:auto; z-index:auto;
+  background:transparent;
+  -webkit-backdrop-filter:none; backdrop-filter:none;
+  margin:0 0 2px; padding:2px var(--gap) 6px; padding-right:calc(var(--gap) + 4px);
+}
+
+/* 2. 搜索展开动画：从右往左拉长，单调缓出，取消按钮滑入后停住不回弹 */
+.music-toolbar.searching .music-searchrow{gap:0}
+.music-toolbar.searching .music-searchbox{
+  animation:searchBarGrow2 .34s cubic-bezier(.22,.8,.24,1) both;
+  overflow:hidden; margin-right:0; border-radius:20px;
+}
+.music-toolbar.searching .music-cancel{
+  animation:searchCancelIn2 .34s cubic-bezier(.22,.8,.24,1) both;
+  overflow:hidden; white-space:nowrap;
+}
+@keyframes searchBarGrow2{
+  0%{flex:0 0 40px; width:40px; margin-left:auto; padding-left:12px; padding-right:9px}
+  100%{flex:1 1 auto; width:auto; margin-left:0; padding-left:12px; padding-right:10px}
+}
+@keyframes searchCancelIn2{
+  0%,58%{opacity:0; width:0; padding:0; transform:translateX(8px)}
+  100%{opacity:1; width:44px; padding:0 8px; transform:none}
+}
+
+/* 3. 迷你播放器条减薄（网页版；原生同步 58→50pt） */
+.music-mini{padding:5px 8px 5px 9px; border-radius:25px; min-height:0}
+.music-mini .music-art.sm{width:36px; height:36px; border-radius:8px}
+.music-mini .mm-main{gap:8px}
+.music-mini .mm-info b{font-size:13px}
+.music-mini .mm-info span{font-size:11px}
+.music-mini .mc{width:34px; height:34px}
+.music-mini .mc svg{width:16px; height:16px}
+.music-mini .mc.main{width:36px; height:36px}
+.music-mini .mc.main svg{width:18px; height:18px}

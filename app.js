@@ -889,10 +889,17 @@ var Rest = (function () {
   function el() { return $("#restBar"); }
   /* 计时条是 fixed 的，会盖住页面最后几十像素。body 上挂个类把底部留白撑开，
      否则最后一组的输入框永远被压在半透明黑条下面。 */
+  function postNativeResting(on) {
+    try {
+      var h = window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.ui;
+      if (h) h.postMessage({ type: "resting", on: !!on });
+    } catch (e) {}
+  }
   function show(on) {
     el().hidden = !on;
     if (!on) el().classList.remove("ending");
     document.body.classList.toggle("resting", on);
+    postNativeResting(on);
     syncViewScroll();
   }
   function start(sec, label) {
@@ -1583,25 +1590,37 @@ function viewPlanSplit() {
   var h = '<div class="seg tr-seg">' +
     '<button data-act="trainSeg" data-v="plan" class="' + (seg === "plan" ? "on" : "") + '">计划</button>' +
     '<button data-act="trainSeg" data-v="lib" class="' + (seg === "lib" ? "on" : "") + '">动作库</button></div>';
-  h += '<div class="tr-pane" id="trPane">' + (seg === "lib" ? trainLibHTML() : trainPlanHTML()) + "</div>";
+  h += '<div class="tr-pane seg-panel" id="trPane">' + (seg === "lib" ? trainLibHTML() : trainPlanHTML()) + "</div>";
   return h;
 }
 
 function switchTrainSeg(seg, dir) {
   if (seg !== "plan" && seg !== "lib") return;
   if (U.trainSeg === seg) return;
-  U.planEdit = false;
-  U.trainSeg = seg;
+  var isClick = dir == null;
   if (dir == null) dir = seg === "lib" ? 1 : -1;
-  render();
-  var sc = $("#view"); if (sc) sc.scrollTop = 0;
-  var pane = document.getElementById("trPane");
-  if (pane) {
-    var cls = dir > 0 ? "tr-enter-r" : "tr-enter-l";
-    pane.classList.add(cls);
-    void pane.offsetWidth;
-    requestAnimationFrame(function () { pane.classList.remove(cls); });
+  function finish() {
+    U.planEdit = false;
+    U.trainSeg = seg;
+    render();
+    var sc = $("#view"); if (sc) sc.scrollTop = 0;
+    var pane = document.getElementById("trPane");
+    if (pane) {
+      var cls = dir > 0 ? "tr-enter-r" : "tr-enter-l";
+      pane.classList.add(cls);
+      void pane.offsetWidth;
+      requestAnimationFrame(function () { pane.classList.remove(cls); });
+    }
   }
+  var pane0 = document.getElementById("trPane");
+  var reduce = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  if (isClick && pane0 && !reduce && !segSwitching) {
+    segSwitching = true;
+    pane0.classList.add("seg-leave");
+    setTimeout(function () { finish(); segSwitching = false; }, 170);
+    return;
+  }
+  finish();
 }
 
 /* ---------- 计划面板 ---------- */
@@ -2319,7 +2338,7 @@ function calAnimateCommit(dir, next) {
     calBusy = false;
     U.calMonth = next;
     U.calPickYear = next.getFullYear();
-    render();
+    refreshCalendarMonth();
   }, 370);
 }
 
@@ -2387,7 +2406,7 @@ function renderCalPop() {
     if (nm.getTime() !== U.calMonth.getTime()) {
       U.calMonth = nm;
       U.calPickYear = nm.getFullYear();
-      render();
+      refreshCalendarMonth();
     }
   };
 }
@@ -2492,6 +2511,16 @@ function calMonthHTML() {
   /* 选中日详情 */
   h += '<div class="day-detail-wrap" id="dayDetail">' + dayDetailHTML(U.selDate) + "</div>";
   return h;
+}
+
+/* 只刷新日历月历区域，不重建顶部分段控件（避免「月历」二字闪烁） */
+function refreshCalendarMonth() {
+  if (U.tab !== "cal" || U.calSeg !== "month") { render(); return; }
+  var p = document.getElementById("segPanel");
+  if (!p) { render(); return; }
+  p.innerHTML = calMonthHTML();
+  calSyncHeight(false);
+  try { syncViewScroll(); } catch (e) {}
 }
 
 function dayDetailHTML(date) {
@@ -2607,6 +2636,7 @@ function viewDiet() {
   h += '<div class="seg">' +
     '<button data-act="nutMode" data-v="train" class="' + (mode === "train" ? "on" : "") + '">训练日 ' + deficitTxt(st.deficitTrain) + "</button>" +
     '<button data-act="nutMode" data-v="rest" class="' + (mode === "rest" ? "on" : "") + '">休息日 ' + deficitTxt(st.deficitRest) + "</button></div>";
+  h += '<div class="seg-panel" id="segPanel">';
 
   var pLeft = tp - np, kLeft = tk - nk;
   var pTxt = pLeft > 0 ? "还差 " + Math.round(pLeft) + " g" : "已达标";
@@ -2645,6 +2675,7 @@ function viewDiet() {
   h += '<div class="sec"><div class="sec-t">最近 7 天</div><div class="card">' + rows + "</div></div>";
 
   h += '<div class="foot">蛋白目标 ' + tp + "g 是按设置里 " + fmt(num(st.bodyWeight) || 70, 1) + "kg 体重的 1.8 g/kg 算的（建议 1.6–2.2）。<br>热量目标 = 每日总消耗（按身体页最近一次体重自动算）− 当天缺口（增肌时缺口为负，等于多吃）；目标参数在「设置 → 目标」里改。</div>";
+  h += "</div>";
   return h;
 }
 
@@ -3077,7 +3108,7 @@ var trainSwipe = null;
 document.addEventListener("touchstart", function (e) {
   if (U.tab !== "plan" || Focus.on || e.touches.length !== 1) return;
   if (!e.target.closest(".tr-pane") && !e.target.closest(".tr-seg")) return;
-  if (e.target.closest("input,textarea,select")) return;
+  if (e.target.closest("input,textarea,select,.seg")) return;
   trainSwipe = { x: e.touches[0].clientX, y: e.touches[0].clientY, horiz: false };
 }, { passive: true });
 document.addEventListener("touchmove", function (e) {
@@ -3279,10 +3310,17 @@ document.addEventListener("click", function (e) {
     case "calPrev": calShift(-1); break;
     case "calNext": calShift(1); break;
     case "calPickOpen": openCalPicker(); break;
-    case "pickDate":
+    case "pickDate": {
       U.selDate = t.getAttribute("data-d");
-      render();
+      var ddWrap = document.getElementById("dayDetail");
+      if (U.tab === "cal" && U.calSeg === "month" && ddWrap) {
+        Array.prototype.forEach.call(document.querySelectorAll(".cal-d.sel"), function (c) { c.classList.remove("sel"); });
+        Array.prototype.forEach.call(document.querySelectorAll('.cal-d[data-d="' + U.selDate + '"]'), function (c) { c.classList.add("sel"); });
+        ddWrap.innerHTML = dayDetailHTML(U.selDate);
+        try { syncViewScroll(); } catch (e) {}
+      } else render();
       break;
+    }
     case "delLog": delLog(t.getAttribute("data-d")); break;
     case "addWeight": weightSheet(); break;
     case "addMeasure": measureSheet(); break;
@@ -3308,14 +3346,14 @@ document.addEventListener("click", function (e) {
       var dn = ds(), mm = t.getAttribute("data-v");
       var curMode = (D.nutri[dn] && D.nutri[dn].mode) || dayMode(dn);
       if (curMode === mm) break;
-      /* 必须带 p/k 一起建：今天还没记过东西时，光写 mode 会留下一个
-         没有 p 和 k 的对象，饮食页读 n.p 得到 undefined，一路算成 NaN。 */
-      var no = D.nutri[dn] || { p: 0, k: 0 };
-      no.mode = mm; D.nutri[dn] = no;
-      save("nutri");
-      /* renderCurrentTab 会拿旧圆弧做起点，让颜色在圈内自己变长 / 变短。 */
-      render();
-      toast(mm === "train" ? "今天按训练日算" : "今天按休息日算");
+      switchSegPanel(function () {
+        /* 必须带 p/k 一起建：今天还没记过东西时，光写 mode 会留下一个
+           没有 p 和 k 的对象，饮食页读 n.p 得到 undefined，一路算成 NaN。 */
+        var no = D.nutri[dn] || { p: 0, k: 0 };
+        no.mode = mm; D.nutri[dn] = no;
+        save("nutri");
+        toast(mm === "train" ? "今天按训练日算" : "今天按休息日算");
+      });
       break;
     }
     case "openDay": dayEditorSheet(t.getAttribute("data-day")); break;
@@ -9995,7 +10033,6 @@ function viewMusic() {
   return '<div class="music-page" id="musicPage">' +
     '<div class="music-toolbar" id="musicToolbar">' +
       '<div class="music-toolbar-top" id="musicToolbarTop">' +
-        '<span class="music-top-status" id="musicTopStatus"></span>' +
         '<button class="music-circ-btn" id="musicSearchBtn" aria-label="搜索">' + s + "</button>" +
       "</div>" +
       '<div class="music-searchrow" id="musicSearchRow" hidden>' +
