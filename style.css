@@ -12,7 +12,7 @@
   --card3:#E5E5EA;
   --tx:#1C1C1E;
   --tx2:#6D6D72;
-  --tx3:#76767E;
+  --tx3:#636369; /* v91：原 #76767E 在 --bg 上仅 4.04:1，加深后 5.35:1 */
   --line:rgba(60,60,67,.12);
   --line2:rgba(60,60,67,.07);
 
@@ -96,12 +96,12 @@ html[data-theme="dark"]{
   --card3:#3A3A3C;
   --tx:#FFFFFF;
   --tx2:rgba(235,235,245,.72);
-  --tx3:rgba(235,235,245,.48);
+  --tx3:rgba(235,235,245,.60); /* v91：原 .48 在卡片上约 4.3:1，提到 .60 后 ≥4.5:1 */
   --line:rgba(84,84,88,.55);
   --line2:rgba(84,84,88,.32);
 
   --blue:#0A84FF;
-  --blue-d:#0071E3;
+  --blue-d:#409CFF; /* v91：文字链接用；原 #0071E3 在深色卡片上不足 4.5:1 */
   --blue-t:rgba(10,132,255,.18);
   --green:#30D158;
   --green-d:#30D158;
@@ -1805,14 +1805,7 @@ html[data-theme="dark"] .train-hero{
 .plan-i b{display:block; font-size:15px; font-weight:600; line-height:1.3; white-space:nowrap; overflow:hidden; text-overflow:ellipsis}
 .plan-i small{display:block; font-size:12.5px; color:var(--tx2); margin-top:3px; font-variant-numeric:tabular-nums}
 .plan-row .chev{flex:none; color:var(--tx3); font-size:19px; line-height:1}
-.train-toolbar{display:flex; gap:8px; padding:0 var(--gap) 12px}
 #trainListWrap{scroll-margin-top:70px}
-.tb-btn{
-  flex:1; height:44px; border-radius:12px; background:var(--field-bg); color:var(--tx);
-  font-size:14px; font-weight:600; box-shadow:inset 0 0 0 1px var(--field-line);
-}
-.tb-btn.acc{background:var(--accent); color:var(--accent-fg); box-shadow:none}
-.tb-btn:active{transform:scale(.985); opacity:.9}
 
 /* ============================================================
    全屏专注 / 休息 / 锁屏预览
@@ -4090,3 +4083,445 @@ html[data-theme="dark"] .ps-3d-legend span{background:rgba(44,44,48,.9);color:va
 .fav-import-btn{margin-top:11px;height:34px;padding:0 15px;border-radius:17px;background:#FA2D48;color:#fff;font-size:12.5px;font-weight:700;border:0;box-shadow:0 6px 16px -8px rgba(250,45,72,.65)}
 .fav-import-btn:active{transform:scale(.96)}
 html.app-bg .ps-3d, html.app-bg .posture-entry{pointer-events:none}
+
+/* ============================================================
+   v90：训练页触控热区适配（F3）
+   只扩大不可见的命中区域/必要时调整圆形尺寸，不改变版式、
+   黑色主卡与荧光绿单主操作的视觉纪律。
+   ============================================================ */
+
+/* 1. 顶栏音乐 / 我的：视觉 38px（滚动后 32px），命中区固定 44×44 */
+#hdr .hdr-btn{position:relative}
+#hdr .hdr-btn::after{
+  content:""; position:absolute; left:50%; top:50%;
+  width:44px; height:44px; margin:-22px 0 0 -22px; border-radius:50%;
+}
+
+/* 2. 训练页「展开 / 收起」：文字链接命中区扩到 44px 高 */
+.sec-t .r[data-act]{position:relative}
+.sec-t .r[data-act]::after{
+  content:""; position:absolute; left:-14px; right:-14px; top:50%;
+  height:44px; transform:translateY(-50%); border-radius:12px;
+}
+
+/* 3. 「换一天」：视觉保持 32px，命中区上下扩到 44px */
+.train-topline .qb{position:relative}
+.train-topline .qb::after{
+  content:""; position:absolute; left:-4px; right:-4px; top:50%;
+  height:44px; transform:translateY(-50%); border-radius:16px;
+}
+
+/* 4. 组号按钮 .sn：视觉 28px，命中区 44×44（行距 47px，不重叠相邻行） */
+.sn{position:relative}
+.sn::after{content:""; position:absolute; inset:-8px; border-radius:12px}
+
+/* 5. 专注模式：退出圆钮 44×44；动作胶囊（标为热身组/换动作/跳过）命中区 44px 高 */
+.focus-exit{width:44px; height:44px}
+.fdh-acts button{position:relative}
+.fdh-acts button::after{
+  content:""; position:absolute; left:-3px; right:-3px; top:50%;
+  height:44px; transform:translateY(-50%); border-radius:16px;
+}
+
+/* 6. 主卡下方的小字操作（如「结束训练」）：文字视觉不变，命中区 44px 高 */
+.train-hero .th-sub{margin-top:14px}
+.train-hero .th-sub button{position:relative}
+.train-hero .th-sub button::after{
+  content:""; position:absolute; left:-14px; right:-14px; top:50%;
+  height:44px; transform:translateY(-50%); border-radius:12px;
+}
+
+/* ============================================================
+   v91：对比度 + 可访问性语义（impeccable audit — F4 / F8）
+   - 只调颜色/透明度，不改字号、布局与荧光纪律
+   - 目标：训练页与专注/休息/锁屏流程的小字号文字 ≥ 4.5:1（WCAG AA）
+   ============================================================ */
+
+/* F4-1 信息链接：浅色 #0063CC（bg 上 5.14:1）/ 深色 #409CFF（黑底 7.4:1、卡片上 5.0:1） */
+a{color:var(--blue-d)}
+.sec-t .r{color:var(--blue-d)}
+
+/* F4-2 表头改用 --tx2；未完成组号盖在 --card3 上，单独加深墨色 */
+.sets th{color:var(--tx2)}
+.sn{color:#48484E}
+html[data-theme="dark"] .sn{color:var(--tx2)}
+
+/* F4-3 黑色主卡里的次要文字（结束训练 / 已结束提示） */
+.train-hero .th-sub{color:rgba(235,235,245,.64)}
+
+/* F4-4 专注模式（纯黑底）低透明度小字 */
+.focus-next{color:rgba(235,235,245,.52)}
+.focus-value small{color:rgba(235,235,245,.60)}
+.rest-center span{color:rgba(235,235,245,.56)}
+.fpr-i span{color:rgba(235,235,245,.60)}
+.fpr-chev{color:rgba(235,235,245,.56)}
+
+/* 换动作面板：已完成项不再用整体 opacity 压暗（会连带文字对比度一起跌破 AA），
+   改为逐项换色 + 荧光 ✓ */
+.focus-pick-row.done{opacity:1}
+.focus-pick-row.done .fpr-i b{color:rgba(235,235,245,.72)}
+.focus-pick-row.done .fpr-n{background:rgba(235,235,245,.10); color:rgba(235,235,245,.60)}
+.focus-pick-row.done .fpr-i span{color:rgba(235,235,245,.60)}
+.focus-pick-row.done .fpr-chev{color:var(--accent)}
+
+/* 锁屏预览：次要文字提亮；主按钮原来写的是未定义的 --ink，白字落在荧光绿上只有 1.15:1 */
+.lock-label{color:rgba(235,235,245,.60)}
+.lock-c1 span{color:rgba(235,235,245,.60)}
+.lock-aod span{color:rgba(235,235,245,.60)}
+.lock-btns .b2{color:var(--accent-fg)}
+
+/* F8 读屏辅助文字（视觉隐藏、VoiceOver 可读） */
+.sr-only{position:absolute !important; width:1px; height:1px; padding:0; margin:-1px; overflow:hidden; clip:rect(0 0 0 0); white-space:nowrap; border:0}
+
+/* ============================================================
+   v92：收尾打磨（impeccable polish）
+   - 键盘焦点环统一为 2px（原先只有浏览器默认 1px 细环，在黑卡上几乎看不见）
+   - 减少动态效果时关闭专注全屏层的缩放入场
+   - 文本选区 / 输入光标 / 主滚动条跟随主题，不再用浏览器默认蓝
+   ============================================================ */
+
+/* 1. 焦点环（v91 新增 tabindex 的配套） */
+button:focus-visible, [role="button"]:focus-visible, a:focus-visible{
+  outline:2px solid var(--focus-ring); outline-offset:2px;
+}
+.train-hero :where(button, [role="button"]):focus-visible,
+.focus-wrap :where(button, [role="button"], a):focus-visible{outline-color:#fff}
+/* 整行列表项在 overflow:hidden 的卡片里，焦点环画在内侧才不会被裁掉 */
+.train-list .tl-row:focus-visible, .ex-hd:focus-visible{outline-offset:-2px}
+.me-avatar:focus-visible{outline:2px solid var(--focus-ring); outline-offset:2px}
+
+/* 2. 减少动态效果：专注 / 休息 / 锁屏全屏层不再缩放进出（JS 用固定定时器收起，不依赖 transitionend） */
+@media (prefers-reduced-motion: reduce){
+  .focus-wrap, .focus-wrap.closing{transition:none !important}
+}
+
+/* 3. 文本选区 / 输入光标 / 主滚动条 */
+::selection{background:rgba(0,122,255,.22); color:var(--tx)}
+html[data-theme="dark"] ::selection{background:rgba(10,132,255,.42); color:#fff}
+input, textarea{caret-color:var(--blue-d)}
+#view{scrollbar-width:thin; scrollbar-color:rgba(60,60,67,.30) transparent}
+html[data-theme="dark"] #view{scrollbar-color:rgba(235,235,245,.26) transparent}
+
+/* ============================================================
+   v93：训练进行中收口（impeccable distill — F1）
+   - 主卡只留唯一主操作「继续专注训练」，去掉重复的「结束训练」小字
+   - 删掉整行工具栏（「进入专注模式」与主卡重复）；「今天照上次填好」
+     改为「今日动作」标题右侧的文字按钮，沿用 .sec-t .r 的配色与 44px 命中区
+   ============================================================ */
+.sec-t button.r{line-height:1.2; text-align:right; white-space:nowrap}
+
+/* ============================================================
+   v94：首屏「热身与拉伸」收成一条紧凑可展开行（impeccable layout — F2 / F9）
+   - 原来「热身」「训练后拉伸」两个折叠标题共占 ~100px；合并为一张卡里的一行，
+     默认只显示「热身与拉伸 · 共 N 项」+ 右侧箭头，展开后才按组显示
+   - 开练后保留同一个入口（不再有不可点的蓝色「已跳过」伪链接）
+   ============================================================ */
+.warm-sec{margin-bottom:16px}
+.warm-hd{
+  width:100%; min-height:48px; padding:0 var(--gap);
+  display:flex; align-items:center; gap:8px; text-align:left;
+  color:var(--tx); background:none;
+}
+.warm-hd:active{background:var(--line2)}
+.warm-hd:focus-visible{outline-offset:-2px} /* 焦点环画在卡片内侧，避免被 overflow:hidden 裁掉 */
+.warm-ttl{font-size:15px; font-weight:600; letter-spacing:-.1px}
+.warm-cnt{font-size:12.5px; font-weight:500; color:var(--tx2); font-variant-numeric:tabular-nums; margin-left:2px}
+.warm-chev{
+  flex:none; width:18px; height:18px; margin-left:auto; color:var(--tx3);
+  transition:transform .22s cubic-bezier(.32,.72,0,1);
+}
+.warm-box.open .warm-chev{transform:rotate(180deg)}
+.warm-body{border-top:.5px solid var(--line); padding:2px 0 6px}
+.warm-grp{
+  padding:10px var(--gap) 2px;
+  font-size:11.5px; font-weight:600; letter-spacing:.02em; color:var(--tx3);
+}
+.warm-body .row .rt{font-size:15px}
+.warm-body .row .rs{font-size:12.5px}
+@media (prefers-reduced-motion: reduce){ .warm-chev{transition:none} }
+
+/* ============================================================
+   v96：F6 未开练时不再显示空进度条（由 viewTodayHTML 控制）
+   F10 结束训练两步确认：待确认态按钮换成白底深红字，和主按钮明显区分
+   ============================================================ */
+.btn.end-armed{
+  background:var(--card); color:#C4271D; /* 深红在白卡上 5.7:1（--red 只有 3.4:1） */
+  box-shadow:var(--sh-1), inset 0 0 0 .5px var(--line);
+}
+html[data-theme="dark"] .btn.end-armed{color:var(--red)} /* #FF453A 在 #1C1C1E 上 5.0:1 */
+
+/* ============================================================
+   v97：动作详情弹层 + 动作库（impeccable critique → polish）
+   - 动作库缩略图：加载前 / 两个来源都取不到时显示哑铃占位，加载成功才淡入
+   - 动作详情：步骤提前到演示之后；没有步骤时给说明卡；历史记录默认 3 条可展开
+   ============================================================ */
+.tr-thumb-ph{
+  position:absolute; left:50%; top:50%; width:20px; height:20px; margin:-10px 0 0 -10px;
+  color:var(--tx3); pointer-events:none;
+}
+.tr-thumb img{position:relative; opacity:0; transition:opacity .18s ease}
+.tr-thumb img.ok{opacity:1}
+.ex-nosteps{padding:14px 16px; font-size:13.5px; line-height:1.6; color:var(--tx2)}
+.ex-hist-more{
+  display:block; width:100%; min-height:44px; font-size:13px; font-weight:600; color:var(--blue-d);
+  text-align:center; border-top:.5px solid var(--line);
+}
+.ex-hist-more:active{background:var(--line2)}
+@media (prefers-reduced-motion: reduce){ .tr-thumb img{transition:none} }
+
+/* ============================================================
+   v98：「记一顿」弹层（impeccable critique → polish）
+   - 小控件热区补到 44px（视觉尺寸不变）：顶栏 取消 / 直接填、搜索清除、
+     加减器 −/＋、购物车 清空 / 移除 ✕、分类胶囊
+   - 其它改动在 app.js：清空两步确认 + 撤销、份量单位、直接填、搜索无障碍名称
+   ============================================================ */
+.meal-hd-btn{position:relative}
+.meal-hd-btn::after{content:""; position:absolute; left:-8px; right:-8px; top:50%; height:44px; transform:translateY(-50%)}
+.meal-search .meal-clr::after{content:""; position:absolute; inset:-6px}
+.meal-qty button::after{inset:-6px -8px}
+.meal-rm::after{inset:-8px}
+.meal-cat{position:relative}
+.meal-cat::after{content:""; position:absolute; left:-3px; right:-3px; top:50%; height:44px; transform:translateY(-50%)}
+.meal-cart-hd button{position:relative}
+.meal-cart-hd button::after{content:""; position:absolute; left:-10px; right:-10px; top:50%; height:44px; transform:translateY(-50%)}
+.meal-sum{min-height:44px}
+
+/* ============================================================
+   v99：我的 → 训练与饮食目标 / 身体数据 / 偏好弹层（impeccable critique → polish）
+   - 目标弹层：公式三行对齐卡片（原左边缘 2px → 16px）
+   - 目标弹层：强度滑块命中区 4px → 36px（轨道仍画成居中 4px 细条，视觉不变）
+   - 目标弹层：强度数值颜色由 CSS 接管（浅色墨色 / 深色荧光）
+   ============================================================ */
+.goal-formula{margin:12px var(--gap) 0}
+.goal-intensity input[type=range]{
+  height:36px; margin:-4px 0 -9px; padding:0;
+  background-size:100% 4px; background-position:center; background-repeat:no-repeat;
+}
+
+/* ============================================================
+   v100：首次打开整条线（impeccable critique → polish）
+   - 登录页：加「先不登录，本地使用」文字出口（与右上角 ✕ 等效）
+   - 引导页英文小标改中文后，放宽一点字号 / 收紧字距（原来按英文大写排的）
+   ============================================================ */
+.onb-skip{
+  display:block; margin:10px auto 0; min-height:44px; padding:10px 18px;
+  font-size:14px; font-weight:600; color:var(--blue-d);
+}
+.onb-skip:active{opacity:.6}
+.onb-pv-g{font-family:var(--f); font-size:10.5px; letter-spacing:.04em; color:rgba(255,255,255,.64)}
+.onb-colhead span{font-size:10px; letter-spacing:.08em}
+.onb-wheel-head{font-size:10px; letter-spacing:.06em}
+.onb-name-meta span:first-child{letter-spacing:.08em}
+
+/* ============================================================
+   v101：计划主页 + 动作库（impeccable critique → polish）
+   - 小控件热区补到 44px：更换计划类型、改名 ✎、训练日切换、动作库分类、加载更多
+   - 动作库分类行高 34 → 40（配合热区 44）
+   - 计划页蓝色文字操作改用 --blue-d（浅色 3.6:1 → 5.1:1）
+   - 计划行焦点环内描边；分钟数改正文体
+   ============================================================ */
+.plan-change-btn{position:relative}
+.plan-change-btn::after{content:""; position:absolute; left:-8px; right:-8px; top:50%; height:44px; transform:translateY(-50%)}
+.plan-name-btn{position:relative}
+.plan-name-btn::after{content:""; position:absolute; inset:-8px}
+/* 训练日切换条：胶囊从 36 提到 44 高（外层 padding 6→4，整条只高 4px）—— chip 自带 overflow:hidden，::after 扩不出去 */
+.plan-daybar-in{padding:4px 6px}
+.plan-daybar-in .plan-daychip{height:44px; border-radius:22px}
+.tr-cat{height:40px; position:relative}
+.tr-cat::after{content:""; position:absolute; left:0; right:0; top:-2px; bottom:-2px}
+.tr-libmore{position:relative}
+.tr-libmore::after{content:""; position:absolute; left:0; right:0; top:-3px; bottom:-3px}
+.plan-row:focus-visible{outline-offset:-2px}
+.plan-edit,.plan-change-btn,.plan-daychip.add,.tr-ledit{color:var(--blue-d)}
+.plan-h .plan-min{font-family:var(--f)}
+.tr-libhint{font-size:12.5px; padding:8px 2px}
+
+/* ============================================================
+   v102：训练完成 + 本次训练表现（impeccable critique → polish）
+   - 黑底小字对比度补齐：统计条标签 / 分析头副标 / 「本次·上次」标签 / 下次行 / 信息不足态
+   - 「本次 · 上次」标签与数据拉开 6px，不再黏在数字上
+   - 主操作（结束今天的训练 / 回到训练页）改为底部吸附条，首屏可见，不用滚过全部分析
+   ============================================================ */
+.done-stats span{color:rgba(235,235,245,.62)}
+.da-head span{color:rgba(235,235,245,.62)}
+.da-line span{color:rgba(235,235,245,.62); margin-right:6px}
+.da-line.dim{color:rgba(235,235,245,.64)}
+.da-item.insufficient .da-pill{color:rgba(235,235,245,.72)}
+.da-item.insufficient .da-advice{color:rgba(235,235,245,.66)}
+.focus-done{padding-bottom:0}
+.done-cta{
+  position:sticky; bottom:0; z-index:2; width:100%; margin-top:18px;
+  padding:14px 0 calc(10px + var(--safe-b));
+  background:linear-gradient(180deg, rgba(0,0,0,0), rgba(0,0,0,.9) 26%, #000 62%);
+}
+.done-cta .focus-main{margin-top:0}
+.done-cta .done-secondary{margin-top:10px}
+
+/* ============================================================
+   v103：全局空状态 / 加载中（impeccable critique → polish）
+   - 空状态图标：emoji → 自绘线性 SVG；图标底跟随主题（深色不再白块）
+   - 加载中：统一 .ld（细圆环 + 文字），音乐 / 演示 gif / 照片格共用
+   ============================================================ */
+.empty .ic{background:var(--card); color:var(--tx2); font-size:0}
+.empty .ic svg{width:28px; height:28px; display:block}
+.ld{display:inline-flex; align-items:center; justify-content:center; gap:8px}
+.ld::before{
+  content:""; flex:none; width:14px; height:14px; border-radius:50%;
+  border:2px solid currentColor; border-right-color:transparent; opacity:.72;
+  animation:ldSpin .8s linear infinite;
+}
+@keyframes ldSpin{to{transform:rotate(360deg)}}
+.music-hint.ld{display:flex}
+.ph-wait.ld{
+  display:flex; flex-direction:column; gap:5px; width:100%; height:100%;
+  font-size:11px; color:var(--tx3);
+}
+.ph-wait.ld::before{width:12px; height:12px; border-width:1.5px}
+.ex-demo-loading.ld{animation:none}
+@media (prefers-reduced-motion: reduce){ .ld::before{animation:none} }
+
+/* ============================================================
+   v104：训练完成页重排（参考 One UI：大标题左对齐、正圆对号、大圆角分组卡、
+   少线条、状态色只留在小标签上、胶囊主按钮 + 轻量文字次要操作）
+   ============================================================ */
+.focus-done{padding:14px 22px 0; align-items:stretch}
+
+/* 英雄区：正圆对号 + 大标题 */
+.done-hero{width:100%; text-align:left; padding:8px 2px 0}
+.done-mark{
+  flex:none; width:84px; height:84px; border-radius:50%;
+  margin:6px auto 0; /* v105：对号回到水平居中（文字仍左对齐） */
+  background:var(--accent); color:#0A0A0A;
+  display:grid; place-items:center;
+  box-shadow:0 16px 36px -18px rgba(216,255,71,.55);
+}
+.done-mark svg{width:38px; height:38px; display:block}
+.done-hero h2{
+  font-size:32px; font-weight:800; letter-spacing:-.04em; line-height:1.12;
+  color:#fff; margin-top:24px; text-align:left;
+}
+.done-hero p{font-size:15px; color:rgba(235,235,245,.62); margin-top:8px; line-height:1.5; text-align:left}
+
+/* 统计：三张独立圆角小卡，去掉上下横线 */
+.done-stats{gap:8px; margin-top:26px; padding:0; border:none}
+.done-stats div{
+  border:none; border-radius:22px; padding:16px 6px 14px; background:#1C1C1E;
+  display:flex; flex-direction:column; align-items:center; justify-content:center; gap:6px;
+}
+.done-stats b{font:700 26px/1.05 var(--fm); letter-spacing:-.02em; color:#fff}
+.done-stats span{font-size:12px; margin-top:0; color:rgba(235,235,245,.62); letter-spacing:.01em}
+
+/* 本次训练表现：一张大圆角列表卡，行间只用细分割线；建议文字改中性色 */
+.done-analysis{width:100%; margin-top:30px; text-align:left}
+.da-head{padding:0 4px 12px; align-items:baseline}
+.da-head b{font-size:20px; font-weight:750; letter-spacing:-.02em; color:#fff}
+.da-head span{font-size:12px; color:rgba(235,235,245,.56)}
+.da-list{background:#1C1C1E; border-radius:26px; padding:2px 18px}
+.da-item{
+  background:transparent; border:none; border-radius:0; margin:0; padding:18px 0 16px;
+  border-bottom:1px solid rgba(255,255,255,.07);
+}
+.da-item:last-child{border-bottom:none}
+.da-top{margin-bottom:8px}
+.da-top b{font-size:16px; font-weight:650; letter-spacing:-.01em}
+.da-pill{font-size:11px; font-weight:700; padding:3px 9px; border-radius:100px}
+.da-line{font-size:12.5px; line-height:1.7; color:rgba(235,235,245,.86); font-variant-numeric:tabular-nums}
+.da-line + .da-line{margin-top:2px}
+.da-line span{min-width:34px; font-size:11.5px; margin-right:8px; color:rgba(235,235,245,.52)}
+.da-line.dim{color:rgba(235,235,245,.56)}
+.da-line.dim span{color:rgba(235,235,245,.52)}
+.da-advice{margin-top:10px; padding-top:0; border-top:none; font-size:13px; line-height:1.65; color:rgba(235,235,245,.72)}
+.da-item.up .da-advice,
+.da-item.attention .da-advice,.da-item.conditions .da-advice,
+.da-item.insufficient .da-advice{color:rgba(235,235,245,.72)}
+.da-item.insufficient .da-line.dim{color:rgba(235,235,245,.52)}
+
+/* 底部：胶囊主按钮 + 轻量文字次要操作 */
+.done-cta{padding:16px 0 calc(10px + var(--safe-b)); background:linear-gradient(180deg, rgba(0,0,0,0), rgba(0,0,0,.94) 30%, #000 64%)}
+.done-cta .focus-main{height:56px; border-radius:28px; font-size:16.5px; font-weight:750; letter-spacing:-.01em}
+.done-cta .done-secondary{
+  height:46px; margin-top:2px; border-radius:23px; background:transparent;
+  color:rgba(235,235,245,.62); font-size:14.5px; font-weight:600;
+}
+.done-cta .done-secondary:active{background:rgba(235,235,245,.08)}
+
+/* v106：对号下面两行字（大标题 + 副标题）也居中，与圆形对号同轴 */
+.done-hero{text-align:center}
+.done-hero h2{text-align:center}
+.done-hero p{text-align:center}
+
+/* ============================================================
+   v107：日历（impeccable critique → polish）
+   - 触控热区：上/下月箭头、年月选择、年月面板的年份箭头 → 44px；月份格 42 → 44
+   - 对比度：热力图「没练」不再用 #007AFF（3.6:1）且改中性灰；"今天/N 天前" 用 --blue-d；
+     日详情组的「N 组 · X kg」徽章改 --blue-d
+   - 日详情单位统一为「22 kg × 8」；热力图说明 12px
+   ============================================================ */
+.cal-nav button{position:relative}
+.cal-nav button::after{content:""; position:absolute; inset:-5px; border-radius:50%}
+.cal-m{position:relative}
+.cal-m::after{content:""; position:absolute; left:0; right:0; top:50%; height:44px; transform:translateY(-50%)}
+.cal-pop-y button{position:relative}
+.cal-pop-y button::after{content:""; position:absolute; inset:-5px; border-radius:50%}
+.cal-pop-grid button{position:relative}
+.cal-pop-grid button::after{content:""; position:absolute; inset:-1px 0}
+.cal-d:focus-visible{outline-offset:-2px}
+.heat-n b{color:var(--blue-d)}
+.heat-n b.none{color:var(--tx3)}
+.badge.g{color:var(--blue-d)}
+
+/* ============================================================
+   v108：身体 · 照片页 AI 体态入口重排 + 围度空态
+   - 去掉全 app 唯一的深蓝渐变营销卡（彩虹光斑 + ✦ 徽章 + 白按钮）：
+     改成白卡紧凑入口行（图标格 + 标题 + 一行说明 + ›），跟随主题
+   - 入口行挪到「添加照片」下面，照片是这一页的主角
+   ============================================================ */
+.posture-entry{
+  display:flex; align-items:center; gap:12px; width:calc(100% - var(--gap) * 2);
+  margin:0 var(--gap) 16px; padding:12px 12px 12px 14px; min-height:64px;
+  border-radius:18px; text-align:left; color:var(--tx);
+  background:var(--card); box-shadow:var(--sh-1); position:relative; overflow:hidden;
+  transition:transform .12s, background .3s ease;
+}
+.posture-entry::after{content:none}
+.posture-entry:active{transform:scale(.985)}
+.pe-ic{
+  flex:none; width:40px; height:40px; border-radius:12px; display:grid; place-items:center;
+  background:var(--card2); color:var(--tx2);
+}
+.pe-ic svg{width:22px; height:22px; display:block}
+.pe-txt{flex:1; min-width:0; display:flex; flex-direction:column; gap:2px}
+.pe-txt b{font-size:15px; font-weight:650; letter-spacing:-.1px; color:var(--tx)}
+.pe-txt small{font-size:12px; color:var(--tx2); line-height:1.45; white-space:nowrap; overflow:hidden; text-overflow:ellipsis}
+.posture-entry .chev{flex:none; color:var(--tx3); font-size:20px; line-height:1; margin-left:2px}
+
+/* ============================================================
+   v109：音乐主页（impeccable critique → polish）
+   - 顶部搜索：孤立 38px 圆形按钮 → 整宽 44px 搜索框样式入口（点击仍进入搜索行）
+   - 去掉页内重复的「主页 / 主页 · 新发现」大标题与每个栏目标题右侧重复的 Apple Music
+   - 「我的喜欢」在主页改为整宽横向入口卡（星标封面 56 + 名称/首数 + ›）
+   - 收藏心形触控 38 → 44；查看全部 / 取消 文字链接用 --blue-d
+   ============================================================ */
+.music-search-entry{
+  flex:1; min-width:0; width:100%; height:44px; padding:0 14px; border-radius:14px;
+  display:flex; align-items:center; gap:9px; text-align:left;
+  background:var(--field-bg); color:var(--tx3); font-size:15px; font-weight:500;
+  box-shadow:inset 0 0 0 1px var(--field-line);
+  transition:background .15s;
+}
+.music-search-entry svg{width:18px; height:18px; flex:none}
+.music-search-entry:active{background:var(--card3)}
+.fav-row-home .fav-star-card{
+  flex:1; min-width:0; width:100%;
+  display:grid; grid-template-columns:56px minmax(0,1fr) 16px; grid-template-rows:auto auto;
+  column-gap:12px; align-items:center; text-align:left;
+  padding:10px 12px 10px 10px; border-radius:18px;
+  background:var(--card); box-shadow:var(--sh-1);
+}
+.fav-row-home .fav-star-art{grid-row:1 / 3; width:56px; height:56px; border-radius:14px; margin:0}
+.fav-row-home .fav-star-card b{grid-column:2; grid-row:1; font-size:16px; align-self:end}
+.fav-row-home .fav-star-card span:not(.fav-star-art){grid-column:2; grid-row:2; font-size:12px; align-self:start; color:var(--tx2)}
+.fav-row-home .fav-star-card::after{content:"›"; grid-column:3; grid-row:1 / 3; justify-self:end; font-size:20px; line-height:1; color:var(--tx3)}
+.music-fav{position:relative}
+.music-fav::after{content:""; position:absolute; inset:-3px; border-radius:50%}
+.mh-more,.music-cancel{color:var(--blue-d)}

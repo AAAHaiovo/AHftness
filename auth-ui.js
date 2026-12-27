@@ -174,6 +174,7 @@ var AuthUI = (function () {
             '<div class="onb-msg" id="onbMsg" role="status" aria-live="polite"></div>' +
             '<button class="onb-primary" id="onbLogin" type="submit" disabled>登录</button>' +
             '<p class="onb-terms">未注册的手机号将自动创建账号<br>登录即表示同意《用户协议》与《隐私政策》</p>' +
+            '<button class="onb-skip" id="onbSkip" type="button">先不登录，本地使用</button>' +
           "</form>" +
         "</div>" +
       "</section>" +
@@ -185,11 +186,11 @@ var AuthUI = (function () {
           '<div class="onb-qhead"><h2>怎么称呼你？</h2><p>会出现在首页的问候里，之后随时能改。</p></div>' +
           '<div class="onb-name-block">' +
             '<input class="onb-name" id="onbName" maxlength="12" placeholder="你的名字" autocomplete="nickname" aria-label="你的名字">' +
-            '<div class="onb-name-meta"><span>NAME</span><span id="onbNameCount">0 / 12</span></div>' +
+            '<div class="onb-name-meta"><span>名字</span><span id="onbNameCount">0 / 12</span></div>' +
           "</div>" +
           '<div class="onb-preview">' +
             '<svg class="onb-pv-mark" viewBox="0 0 451 464" aria-hidden="true"><use href="#ahMark"></use></svg>' +
-            '<div class="onb-pv-top"><span class="onb-pv-g">首页问候 · PREVIEW</span><span class="onb-pv-date" id="onbPvDate"></span></div>' +
+            '<div class="onb-pv-top"><span class="onb-pv-g">首页问候预览</span><span class="onb-pv-date" id="onbPvDate"></span></div>' +
             '<div class="onb-pv-n"><span id="onbPvGreet">早上好</span>，<span class="onb-pv-nm" id="onbPvName">你</span></div>' +
           "</div>" +
           '<div class="onb-cta"><button class="onb-primary" id="onbToSex" disabled>继续</button></div>' +
@@ -204,12 +205,12 @@ var AuthUI = (function () {
           '<div class="onb-sex-grid" id="onbSexGrid">' +
             '<button class="onb-sex" data-sex="male" type="button" aria-pressed="false">' +
               '<span class="onb-tick"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></span>' +
-              '<span class="onb-sex-txt"><span class="onb-en">MALE</span><span class="onb-big">男</span><span class="onb-desc">按男性公式估算</span></span></button>' +
+              '<span class="onb-sex-txt"><span class="onb-big">男</span><span class="onb-desc">按男性公式估算</span></span></button>' +
             '<button class="onb-sex" data-sex="female" type="button" aria-pressed="false">' +
               '<span class="onb-tick"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></span>' +
-              '<span class="onb-sex-txt"><span class="onb-en">FEMALE</span><span class="onb-big">女</span><span class="onb-desc">按女性公式估算</span></span></button>' +
+              '<span class="onb-sex-txt"><span class="onb-big">女</span><span class="onb-desc">按女性公式估算</span></span></button>' +
           "</div>" +
-          '<div class="onb-note">热量目标会按 <b>Mifflin-St Jeor</b> 计算，之后可在「设置」里修改。</div>' +
+          '<div class="onb-note">热量目标会按 <b>Mifflin-St Jeor</b> 计算，之后可在「我的 → 训练与饮食目标」里修改。</div>' +
           '<div class="onb-cta"><button class="onb-primary" id="onbToHeight" disabled>继续</button></div>' +
         "</div>" +
       "</section>" +
@@ -220,8 +221,8 @@ var AuthUI = (function () {
           topHTML("03/05", "sex") +
           '<div class="onb-qhead"><h2>身高</h2></div>' +
           '<button class="onb-readout" id="onbHReadout" type="button" aria-label="身高，点击可直接输入">' +
-            '<span class="val">175</span><span class="unit">CM</span></button>' +
-          '<div class="onb-wheel-head"><span>120 — 220</span><span>SCROLL</span></div>' +
+            '<span class="val">175</span><span class="unit">cm</span></button>' +
+          '<div class="onb-wheel-head"><span>120 — 220</span><span>上下滑动</span></div>' +
           '<div class="onb-wheelbox"><div class="onb-band"></div><div class="onb-wheel" id="onbHWheel" tabindex="0" role="listbox" aria-label="身高，厘米"></div></div>' +
           '<div class="onb-cta"><button class="onb-primary" id="onbToWeight">继续</button></div>' +
         "</div>" +
@@ -233,8 +234,8 @@ var AuthUI = (function () {
           topHTML("04/05", "height") +
           '<div class="onb-qhead"><h2>体重</h2><p>先用一个大概的数，之后可在「身体」页每天记录。</p></div>' +
           '<button class="onb-readout" id="onbWReadout" type="button" aria-label="体重，点击可直接输入">' +
-            '<span class="val">68.5</span><span class="unit">KG</span></button>' +
-          '<div class="onb-wheel-head"><span>30.0 — 200.0</span><span>0.1 KG</span></div>' +
+            '<span class="val">68.5</span><span class="unit">kg</span></button>' +
+          '<div class="onb-wheel-head"><span>30.0 — 200.0</span><span>0.1 kg</span></div>' +
           '<div class="onb-wheelbox"><div class="onb-band"></div><div class="onb-wheel" id="onbWWheel" tabindex="0" role="listbox" aria-label="体重，千克"></div></div>' +
           '<p class="onb-wheel-tip">空腹、起床后称，数字更稳定</p>' +
           '<div class="onb-cta"><button class="onb-primary" id="onbToBirth">继续</button></div>' +
@@ -247,7 +248,7 @@ var AuthUI = (function () {
           topHTML("05/05", "weight") +
           '<div class="onb-qhead"><h2>出生日期</h2>' +
             '<span class="onb-chip"><i></i><span id="onbAge">28 岁</span></span></div>' +
-          '<div class="onb-colhead"><span>YEAR</span><span>MONTH</span><span>DAY</span></div>' +
+          '<div class="onb-colhead"><span>年</span><span>月</span><span>日</span></div>' +
           '<div class="onb-wheelbox"><div class="onb-band"></div><div class="onb-wcols">' +
             '<div class="onb-wcol"><div class="onb-wheel" id="onbYWheel" tabindex="0" role="listbox" aria-label="出生年份"></div></div>' +
             '<div class="onb-wcol"><div class="onb-wheel" id="onbMWheel" tabindex="0" role="listbox" aria-label="出生月份"></div></div>' +
@@ -263,7 +264,6 @@ var AuthUI = (function () {
           '<div class="onb-done-hero">' +
             '<svg class="onb-hero-mark" viewBox="0 0 451 464" aria-hidden="true"><use href="#ahMark"></use></svg>' +
             '<div class="onb-badge">已建档</div>' +
-            '<div class="onb-k">PROFILE READY</div>' +
             '<h2><span id="onbDoneName">你</span>，<br>可以开始了。</h2>' +
             '<div class="onb-meta"><span id="onbDoneMeta">男 · 28 岁</span><span class="dot"></span><span>档案已保存</span></div>' +
           "</div>" +
@@ -276,7 +276,7 @@ var AuthUI = (function () {
           '<div class="onb-tdee"><div><span class="lab">每日总消耗 · 估算</span>' +
             '<div class="big"><b id="onbSTdee">2,410</b><em>kcal</em></div></div>' +
             '<div class="side">轻量活动<br>Mifflin-St Jeor</div></div>' +
-          '<p class="onb-done-note">这些数据已经写入你的档案，「目标」与「饮食」页会直接复用。<br>身高体重可在「身体」页更新，其余信息在「设置」里改。</p>' +
+          '<p class="onb-done-note">这些数据已经写入你的档案，「目标」与「饮食」页会直接复用。<br>身高体重可在「身体」页更新，其余信息在「我的」里点「编辑」修改。</p>' +
           '<div class="onb-cta"><button class="onb-primary" id="onbStart">开始第一练</button></div>' +
         "</div>" +
       "</section>";
@@ -613,6 +613,9 @@ var AuthUI = (function () {
 
     /* 登录页必须留一个出口：设置里点进来，不能被困在全屏流程里 */
     $("onbClose").addEventListener("click", function () { close(); });
+    /* v100：给不登录的人一个写得出来的出口（和右上角 ✕ 等效） */
+    var skipBtn = $("onbSkip");
+    if (skipBtn) skipBtn.addEventListener("click", function () { close(); });
 
     $("onbToWeight").addEventListener("click", function () { go("weight", 1); });
     $("onbToBirth").addEventListener("click", function () { go("birth", 1); });
@@ -654,11 +657,11 @@ var AuthUI = (function () {
 
     function paintHeight() {
       var r = $("onbHReadout");
-      if (r && !r.querySelector("input")) r.innerHTML = '<span class="val">' + st.height + '</span><span class="unit">CM</span>';
+      if (r && !r.querySelector("input")) r.innerHTML = '<span class="val">' + st.height + '</span><span class="unit">cm</span>';
     }
     function paintWeight() {
       var r = $("onbWReadout");
-      if (r && !r.querySelector("input")) r.innerHTML = '<span class="val">' + st.weight.toFixed(1) + '</span><span class="unit">KG</span>';
+      if (r && !r.querySelector("input")) r.innerHTML = '<span class="val">' + st.weight.toFixed(1) + '</span><span class="unit">kg</span>';
     }
     st._paintH = paintHeight;
     st._paintW = paintWeight;
@@ -746,7 +749,7 @@ var AuthUI = (function () {
       var val = int ? String(Math.round(cur)) : cur.toFixed(1);
       el.innerHTML = '<input class="val-in" type="number" inputmode="' + (int ? "numeric" : "decimal") +
         '" min="' + lo + '" max="' + hi + '" step="' + (int ? 1 : 0.1) + '" value="' + val + '"><span class="unit">' +
-        (unit === "cm" ? "CM" : "KG") + "</span>";
+        (unit === "cm" ? "cm" : "kg") + "</span>";
       var inp = el.querySelector("input");
       inp.focus();
       inp.select();
@@ -762,13 +765,13 @@ var AuthUI = (function () {
           if (typeof toast === "function") toast((unit === "cm" ? "身高范围 120–220 cm" : "体重范围 30.0–200.0 kg"));
         }
         onDone(v);
-        if (int) el.innerHTML = '<span class="val">' + v + '</span><span class="unit">CM</span>';
-        else el.innerHTML = '<span class="val">' + v.toFixed(1) + '</span><span class="unit">KG</span>';
+        if (int) el.innerHTML = '<span class="val">' + v + '</span><span class="unit">cm</span>';
+        else el.innerHTML = '<span class="val">' + v.toFixed(1) + '</span><span class="unit">kg</span>';
       }
       inp.addEventListener("blur", commit);
       inp.addEventListener("keydown", function (e) {
         if (e.key === "Enter") { e.preventDefault(); inp.blur(); }
-        if (e.key === "Escape") { done = true; onDone(cur); if (int) el.innerHTML = '<span class="val">' + cur + '</span><span class="unit">CM</span>'; else el.innerHTML = '<span class="val">' + cur.toFixed(1) + '</span><span class="unit">KG</span>'; }
+        if (e.key === "Escape") { done = true; onDone(cur); if (int) el.innerHTML = '<span class="val">' + cur + '</span><span class="unit">cm</span>'; else el.innerHTML = '<span class="val">' + cur.toFixed(1) + '</span><span class="unit">kg</span>'; }
       });
     });
   }
